@@ -380,17 +380,12 @@ class OrbWidget(QWidget):
         if abs(self._timer_mix - tm_target) < 0.004:
             self._timer_mix = tm_target
 
-        # Update organic show / hide animation curve (dramatic liquid-chrome metaball snap & split)
+        # Heavy zero-G ferrofluid show / hide curve (no rubber bounce — pure internal liquid wave!)
         if self._vis_dir == 1:
             self._vis_elapsed += dt
-            dur = 0.92
+            dur = 1.08
             u = min(1.0, self._vis_elapsed / dur)
-            # Damped elastic impact bounce right when droplets slam into the orb (u >= 0.66)
-            if u < 0.66:
-                self._vis = 1.0
-            else:
-                q = (u - 0.66) / 0.34
-                self._vis = 1.0 + 0.18 * math.exp(-q * 5.2) * math.cos(q * 15.0)
+            self._vis = 1.0
             self.move(self._base_pos)
             self.setWindowOpacity(1.0)
             if u >= 1.0:
@@ -400,14 +395,9 @@ class OrbWidget(QWidget):
                 self.setWindowOpacity(1.0)
         elif self._vis_dir == -1:
             self._vis_elapsed += dt
-            dur = 0.96
+            dur = 1.08
             u = min(1.0, self._vis_elapsed / dur)
-            # Slight pressurized coil, then snappy pop swell on burst!
-            if u < 0.15:
-                self._vis = 1.0 - 0.05 * math.sin((u / 0.15) * math.pi)
-            else:
-                q = (u - 0.15) / 0.85
-                self._vis = 1.0 + 0.08 * math.exp(-q * 7.0) * math.sin(q * 10.0)
+            self._vis = 1.0
             self.setWindowOpacity(1.0)
             if u >= 1.0:
                 self._vis = 0.0
@@ -432,39 +422,24 @@ class OrbWidget(QWidget):
         )
         if self._vis_dir in (1, -1) or previewing_dissolve:
             if previewing_dissolve:
-                # Cycle smoothly with dramatic whip-in snap / explosive burst during visual preview
+                # Smooth hypnotic ferrofluid cycle during preview
                 u = (time.monotonic() - self._preview_start) / max(1.0, self._preview_dur)
-                cyc = (u * 3.0) % 1.0
+                cyc = (u * 2.5) % 1.0
                 imp = 0.0
                 if self._preview_state == "appear":
-                    if cyc < 0.16:
-                        prog = 0.94
-                    elif cyc < 0.66:
-                        q = (cyc - 0.16) / 0.50
-                        prog = max(0.0, 0.94 * (1.0 - (q ** 2.6)))
-                    else:
-                        q = (cyc - 0.66) / 0.34
-                        prog = 0.0
-                        imp = max(0.0, (1.0 - q) ** 1.8)
+                    prog = max(0.0, 0.96 * (1.0 - (cyc / 0.72) ** 1.65)) if cyc < 0.72 else 0.0
+                    imp = max(0.0, (1.0 - (cyc - 0.72) / 0.28) ** 1.4) if cyc >= 0.72 else 0.0
                 else:
-                    prog = min(0.96, max(0.0, (cyc * 1.15) if cyc < 0.85 else (1.0 - cyc) * 6.0))
+                    prog = min(0.98, max(0.0, (cyc / 0.82) if cyc < 0.82 else (1.0 - cyc) / 0.18))
                 frame = self._dissolve_shader.render_rgba(self._t_wall, progress=prog, impact=imp)
             elif self._vis_dir == 1:
-                # Appear: dramatic taut hover -> magnetic whip-in -> elastic snap & shockwave flash!
-                u = min(1.0, self._vis_elapsed / 0.92)
-                imp = 0.0
-                if u < 0.14:
-                    prog = 0.95
-                elif u < 0.66:
-                    q = (u - 0.14) / 0.52
-                    prog = max(0.0, 0.95 * (1.0 - (q ** 2.7)))
-                else:
-                    q = (u - 0.66) / 0.34
-                    prog = 0.0
-                    imp = max(0.0, (1.0 - q) ** 1.6)
+                # Appear: heavy mercury lobes glide in, bridge magnetically & fold into one orb
+                u = min(1.0, self._vis_elapsed / 1.08)
+                prog = max(0.0, 0.96 * (1.0 - (u / 0.72) ** 1.65)) if u < 0.72 else 0.0
+                imp = max(0.0, (1.0 - (u - 0.66) / 0.34) ** 1.4) if u >= 0.66 else 0.0
                 f_meta = self._dissolve_shader.render_rgba(self._t_wall, progress=prog, impact=imp)
-                if u > 0.78:
-                    mix = (u - 0.78) / 0.22
+                if u > 0.76:
+                    mix = (u - 0.76) / 0.24
                     mix = mix * mix * (3.0 - 2.0 * mix)
                     f_orb = self._shader.render_rgba(
                         self._t, level=self._smooth_level, params=self._params, t_wall=self._t_wall
@@ -473,12 +448,11 @@ class OrbWidget(QWidget):
                 else:
                     frame = f_meta
             else:
-                # Disappear: pressurized coil -> violent burst with tendrils & shockwave -> evaporate
-                u = min(1.0, self._vis_elapsed / 0.96)
-                imp = max(0.0, math.exp(-(((u - 0.16) / 0.09) ** 2.0)) * 0.85)
-                f_meta = self._dissolve_shader.render_rgba(self._t_wall, progress=u, impact=imp)
-                if u < 0.10:
-                    mix = u / 0.10
+                # Disappear: slow muscular magnetic peel into obsidian ferrofluid lobes
+                u = min(1.0, self._vis_elapsed / 1.08)
+                f_meta = self._dissolve_shader.render_rgba(self._t_wall, progress=u, impact=0.0)
+                if u < 0.18:
+                    mix = u / 0.18
                     mix = mix * mix * (3.0 - 2.0 * mix)
                     f_orb = self._shader.render_rgba(
                         self._t, level=self._smooth_level, params=self._params, t_wall=self._t_wall
