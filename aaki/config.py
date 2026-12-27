@@ -158,6 +158,7 @@ def build_system_instruction(cfg: dict[str, Any]) -> str:
         f"- Echo guard is {'ON' if echo_guard else 'OFF'} (mutes mic upload while you speak + 0.35s tail to prevent speaker echo cutoffs).\n"
         f"- Auto-idle: if nobody speaks for {idle_s} seconds, your live session automatically closes and returns to idle + wake word.\n"
         f"- If the user says goodbye, thanks, or asks you to sleep/stop listening, say a brief bye and call go_to_sleep.\n"
+        f"- If the user says disappear, hide, vanish, go away, or tuck away, ALWAYS call allow_auto_hide (not go_to_sleep) so the orb vanishes immediately after your brief goodbye.\n"
         f"- Orb colors: blue=idle, yellow=connecting, cyan=listening, green=speaking, slate=muted, red=error.\n"
         f"- Local files: config.yaml (settings), routines.yaml (macros), memory.json (remembered facts), "
         f"notes.md (quick notes), .env (API key), aaki.log (logs).\n"

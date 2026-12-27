@@ -513,13 +513,16 @@ class GeminiLiveEngine:
 
                         # Wait for AAKI to finish speaking its goodbye before sleeping/hiding!
                         if self._pending_sleep:
-                            audio_drained = (
-                                self._pending_turn_done
-                                and not self._speaking
+                            elapsed = now - self._pending_since
+                            silent_and_empty = (
+                                not self._speaking
                                 and self._out_q.empty()
                                 and now >= self._speak_end_at
                             )
-                            timed_out = (now - self._pending_since) >= 12.0
+                            audio_drained = silent_and_empty and (
+                                self._pending_turn_done or elapsed >= 2.2
+                            )
+                            timed_out = elapsed >= 6.0
                             if audio_drained or timed_out:
                                 should_hide = self._pending_hide
                                 self._pending_sleep = False
