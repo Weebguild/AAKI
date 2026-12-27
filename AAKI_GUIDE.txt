@@ -21,6 +21,14 @@
                            Right-click the orb   -> Menu (Mute, Wake Word
                                                     On/Off, Edit Configs, Quit)
 
+- Right-click orb or tray icon -> Mute, Pin on Screen, Wake Word On/Off,
+                                  Edit Configs, Quit AAKI.
+- Auto-hide:               Smoothly dissolves into the background 4s after
+                           returning to idle (0% UI CPU while hidden!) and
+                           surfaces right back when you say "AAKI", press
+                           Ctrl + Space, or click the system tray icon.
+                           Say "stay on screen" to pin it, or "you can hide
+                           now" to re-enable auto-hide.
 - Multi-turn chat:         Stay talking naturally—AAKI keeps the live
                            conversation open until 15 seconds of silence.
 - Return to idle early:    Say "bye", "thanks, that's all", or "go to sleep"
@@ -45,7 +53,7 @@
   - Timer Arc:   Radial amber ring around orb when a timer is active
 
 
-4. EVERYTHING AAKI CAN DO (33 TOOLS)
+4. EVERYTHING AAKI CAN DO (35 TOOLS)
 ------------------------------------
 
 [APPS & WINDOWS]
@@ -101,7 +109,8 @@
   - "Morning brief"     -> Kolkata weather + system status
   * You can add your own one-phrase macros anytime in routines.yaml!
 
-[SELF-AWARENESS & DIAGNOSTICS]
+[SELF-AWARENESS, VISIBILITY & DIAGNOSTICS]
+  - "Stay on screen" / "Pin yourself" / "You can hide now"
   - "How do you work?"
   - "Is something wrong with you?" / "Check your diagnostics"
     (Checks API key status, Gmail setup, wake-word model, config, and logs.)

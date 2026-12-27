@@ -5,7 +5,7 @@ A minimal, real-time floating orb voice assistant for Windows, powered by the **
 - **One lightweight Python process** — no Node/Vite, no heavy server stack, no HUD popups
 - **True real-time voice** — bidirectional Gemini Live WebSocket audio with continuous multi-turn conversation
 - **Offline `"AAKI"` wake word** — energy-gated Vosk grammar listener (<1% idle CPU, 1-click toggle)
-- **33 built-in tools** — apps, windows, volume, brightness, media, live web search, screen vision, files, clipboard, timers, persistent reminders, notes, memory, custom routines, read/draft Gmail, and self-diagnostics
+- **35 built-in tools** — apps, windows, volume, brightness, media, live web search, screen vision, files, clipboard, timers, persistent reminders, notes, memory, custom routines, read/draft Gmail, auto-hide/pin controls, and self-diagnostics
 
 ---
 
@@ -34,7 +34,7 @@ A minimal, real-time floating orb voice assistant for Windows, powered by the **
 | **Right-click orb** | Mute, toggle Wake Word On/Off, edit configs, or quit |
 
 - **Multi-turn chat:** stays open naturally until **15 seconds of silence** (configurable via `idle_timeout_s` in `config.yaml`).
-- **Early sleep:** say *"bye"*, *"thanks, that's all"*, or *"go to sleep"*.
+- **Auto-hide & materialize:** smoothly sinks & fades into the background **4 seconds** after returning to `idle` (**0% UI CPU while hidden**), and rises right back on `"AAKI"`, `Ctrl + Space`, or clicking the **system tray icon**. Never hides during active chat, `muted`, `error`, hover, or active timers. Say *"stay on screen"* to pin it (*"you can hide now"* to resume auto-hide).
 
 ### Orb Design & States
 
@@ -55,7 +55,7 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 
 ---
 
-## What AAKI Can Do (33 Tools)
+## What AAKI Can Do (35 Tools)
 
 ### Apps & Windows
 - **Open apps & sites:** *"Open Chrome / VS Code / Spotify / Calculator"*, *"Open YouTube"*
@@ -96,7 +96,8 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 - *"Wind down"* → Pauses media + Volume 15
 - *"Morning brief"* → Weather + system status
 
-### Self-Awareness & Diagnostics
+### Self-Awareness, Visibility & Diagnostics
+- **Pin / auto-hide:** *"Stay on screen"*, *"Don't disappear"*, *"You can hide now"*
 - Ask *"How do you work?"* or *"Is something wrong with you?"* — AAKI checks its API key status, Gmail setup, wake-word model, config, and recent `aaki.log` entries and reports plainly.
 
 ---

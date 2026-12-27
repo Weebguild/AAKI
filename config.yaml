@@ -25,8 +25,10 @@ orb:
   size: 88
   idle_opacity: 0.94
   active_opacity: 1.0
-  # Organic liquid-glass iridescent orb (aaki/orb_shader.py)
-  # Custom state-specific visual transitions coming next!
+  # Auto-dissolve into background a few seconds after returning to idle.
+  # Say "stay on screen" or right-click -> Pin on Screen to keep it visible.
+  auto_hide: true
+  auto_hide_s: 4
 
 audio:
   input_sample_rate: 16000

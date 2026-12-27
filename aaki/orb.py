@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import math
-import os
+import time
 from typing import Any, Callable
 
 from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QImage, QPainter, QPen
-from PySide6.QtWidgets import QApplication, QMenu, QWidget
+from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from aaki.config import CONFIG_PATH, MEMORY_PATH, ROUTINES_PATH, load_state, save_state
 from aaki.orb_shader import STATE_PRESETS, LiquidOrbShader, OrbParams, lerp_params
@@ -23,6 +22,7 @@ class OrbWidget(QWidget):
     hotkey_screen = Signal()
     wake_detected = Signal()
     timer_finished = Signal(str)
+    pin_changed = Signal(bool)
 
     def __init__(
         self,
@@ -52,11 +52,25 @@ class OrbWidget(QWidget):
         self._canvas = self._base_size + 44
         self._idle_opacity = float(orb_cfg.get("idle_opacity", 1.0))
         self._active_opacity = float(orb_cfg.get("active_opacity", 1.0))
+        self._auto_hide = bool(orb_cfg.get("auto_hide", True))
+        self._auto_hide_s = float(orb_cfg.get("auto_hide_s", 4.0))
+        self._pinned = not self._auto_hide
         self._dpr = max(1.0, float(QApplication.primaryScreen().devicePixelRatio() if QApplication.primaryScreen() else 1.0))
         self._shader = LiquidOrbShader(size=int(round(self._canvas * self._dpr)))
         self._params = OrbParams(**STATE_PRESETS["idle"].__dict__)
         self._t = 0.0
         self._t_wall = 0.0
+
+        # Smooth organic show/hide animation state
+        self._vis = 1.0             # 0.0 (hidden) .. 1.0 (fully visible)
+        self._vis_dir = 0           # +1 appearing, -1 hiding, 0 settled
+        self._vis_elapsed = 0.0
+        self._vis_start_val = 1.0
+        self._hovering = False
+        self._menu_open = False
+        self._idle_since: float | None = time.monotonic()
+        self._base_pos = QPoint(0, 0)
+        self._drift_px = 14
 
         self._state = "idle"
         hk = cfg.get("hotkeys", {}) or {}
@@ -73,25 +87,35 @@ class OrbWidget(QWidget):
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool
+            | Qt.WindowType.WindowDoesNotAcceptFocus
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setFixedSize(self._canvas, self._canvas)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setWindowOpacity(self._idle_opacity)
         self.setToolTip(self._tooltip)
 
         self._restore_position()
+        self._base_pos = QPoint(self.x(), self.y())
 
         self.state_changed.connect(self._apply_state)
         self.level_changed.connect(self._apply_level)
-        self.hotkey_toggle.connect(self._on_toggle)
-        self.hotkey_screen.connect(self._on_screen)
-        self.wake_detected.connect(self._on_wake)
+        self.hotkey_toggle.connect(self._on_hotkey_toggle)
+        self.hotkey_screen.connect(self._on_hotkey_screen)
+        self.wake_detected.connect(self._on_wake_show)
         self.timer_finished.connect(self._on_timer_done)
+        self.pin_changed.connect(self.set_pinned)
 
         self._anim = QTimer(self)
         self._anim.timeout.connect(self._tick)
-        self._anim.start(33)  # ~30 FPS, negligible CPU
+        self._anim.start(33)  # ~30 FPS when visible; stopped (0% CPU) when hidden
+
+        self._hide_poll = QTimer(self)
+        self._hide_poll.timeout.connect(self._check_auto_hide)
+        self._hide_poll.start(400)
+
+        self._setup_tray()
 
     def _restore_position(self) -> None:
         state = load_state()
@@ -113,14 +137,108 @@ class OrbWidget(QWidget):
         self._state = state
         self._tooltip = f"AAKI — {note}" if note else "AAKI"
         self.setToolTip(self._tooltip)
-        target_opacity = self._idle_opacity if state == "idle" else self._active_opacity
-        self.setWindowOpacity(target_opacity)
+        if state == "idle":
+            self._idle_since = time.monotonic()
+        else:
+            self._idle_since = None
+            self.appear()
         self.update()
+
+    def _on_hotkey_toggle(self) -> None:
+        self.appear()
+        self._on_toggle()
+
+    def _on_hotkey_screen(self) -> None:
+        self.appear()
+        self._on_screen()
+
+    def _on_wake_show(self) -> None:
+        self.appear()
+        self._on_wake()
+
+    def set_pinned(self, pinned: bool) -> None:
+        self._pinned = bool(pinned)
+        if self._pinned:
+            self._idle_since = None
+            self.appear()
+        elif self._state == "idle":
+            self._idle_since = time.monotonic()
+
+    def is_pinned(self) -> bool:
+        return self._pinned
+
+    def appear(self) -> None:
+        """Materialize smoothly from below without stealing focus."""
+        if not self.isVisible():
+            self._vis = 0.0
+            self.move(self._base_pos.x(), self._base_pos.y() + self._drift_px)
+            self.show()
+        if not self._anim.isActive():
+            self._anim.start(33)
+        if self._vis < 0.99 or self._vis_dir == -1:
+            self._vis_dir = 1
+            self._vis_elapsed = 0.0
+            self._vis_start_val = self._vis
+
+    def dissolve(self) -> None:
+        """Sink & fade smoothly into the background, then pause render timer."""
+        if not self.isVisible():
+            return
+        if self._vis_dir != -1:
+            self._vis_dir = -1
+            self._vis_elapsed = 0.0
+            self._vis_start_val = self._vis
+
+    def _can_auto_hide(self) -> bool:
+        if not self._auto_hide or self._pinned:
+            return False
+        if self._state != "idle":
+            return False
+        if self._hovering or self._menu_open:
+            return False
+        if self._get_timer_progress() is not None:
+            return False
+        return True
+
+    def _check_auto_hide(self) -> None:
+        if not self._can_auto_hide():
+            if self._state == "idle":
+                self._idle_since = time.monotonic()
+            return
+        if self._idle_since is None:
+            self._idle_since = time.monotonic()
+            return
+        if self.isVisible() and self._vis_dir != -1 and (time.monotonic() - self._idle_since) >= self._auto_hide_s:
+            self.dissolve()
+
+    def _setup_tray(self) -> None:
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            self._tray = None
+            return
+        arr = self._shader.render_rgba(1.4, level=0.2, params=STATE_PRESETS["idle"], t_wall=0.0)
+        h, w, _ = arr.shape
+        qimg = QImage(arr.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
+        pix = QPixmap.fromImage(qimg).scaled(
+            32, 32, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+        )
+        self._tray = QSystemTrayIcon(QIcon(pix), self)
+        self._tray.setToolTip("AAKI — say 'AAKI' or press Ctrl+Space")
+        self._tray.activated.connect(self._on_tray_activated)
+        menu = self._build_menu(for_tray=True)
+        self._tray.setContextMenu(menu)
+        self._tray.show()
+
+    def _on_tray_activated(self, reason: Any) -> None:
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+            self.appear()
+            self._idle_since = time.monotonic()
 
     def _apply_level(self, level: float) -> None:
         self._level = max(0.0, min(1.0, level))
 
     def _on_timer_done(self, label: str) -> None:
+        self.appear()
+        self._idle_since = time.monotonic()
         QApplication.beep()
         self.setToolTip(f"AAKI — {label} done!")
 
@@ -128,16 +246,50 @@ class OrbWidget(QWidget):
         dt = 0.033
         self._t_wall += dt
         target = STATE_PRESETS.get(self._state, STATE_PRESETS["idle"])
-        # Snap quickly into error so issues catch your eye immediately; lerp smoothly otherwise
         lerp_rate = 0.34 if self._state == "error" else 0.14
         self._params = lerp_params(self._params, target, lerp_rate)
 
-        # Fast attack, silky liquid decay for organic audio reactivity
         rate = 0.55 if self._level > self._smooth_level else 0.18
         self._smooth_level += (self._level - self._smooth_level) * rate
 
         flow = self._params.speed + 0.075 * self._smooth_level * (1.0 - self._params.muted_mix)
         self._t += flow
+
+        # Update organic show / hide animation curve
+        if self._vis_dir == 1:
+            self._vis_elapsed += dt
+            dur = 0.48
+            u = min(1.0, self._vis_elapsed / dur)
+            # Soft buoyant spring overshoot
+            c1 = 1.70158
+            c3 = c1 + 1.0
+            eased = 1.0 + c3 * ((u - 1.0) ** 3) + c1 * ((u - 1.0) ** 2)
+            self._vis = self._vis_start_val + (1.0 - self._vis_start_val) * eased
+            y_off = round((1.0 - min(1.0, eased)) * self._drift_px)
+            self.move(self._base_pos.x(), self._base_pos.y() + max(-4, y_off))
+            self.setWindowOpacity(max(0.0, min(1.0, u**0.6)))
+            if u >= 1.0:
+                self._vis = 1.0
+                self._vis_dir = 0
+                self.move(self._base_pos)
+                self.setWindowOpacity(1.0)
+        elif self._vis_dir == -1:
+            self._vis_elapsed += dt
+            dur = 0.65
+            u = min(1.0, self._vis_elapsed / dur)
+            # Ease-in cubic sink beneath screen
+            eased = 1.0 - (u**3)
+            self._vis = self._vis_start_val * eased
+            y_off = round((1.0 - eased) * self._drift_px)
+            self.move(self._base_pos.x(), self._base_pos.y() + y_off)
+            self.setWindowOpacity(max(0.0, self._vis))
+            if u >= 1.0:
+                self._vis = 0.0
+                self._vis_dir = 0
+                self.hide()
+                self._anim.stop()  # 0% UI CPU while hidden!
+                return
+
         self.update()
 
     def paintEvent(self, event: Any) -> None:
@@ -155,10 +307,20 @@ class OrbWidget(QWidget):
         h, w, _ = frame.shape
         qimg = QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888)
         qimg.setDevicePixelRatio(self._dpr)
-        p.drawImage(0, 0, qimg)
 
+        # Apply smooth elastic scale during appear/dissolve
+        s = max(0.18, self._vis)
         cx = self.width() / 2.0
         cy = self.height() / 2.0
+        if abs(s - 1.0) > 0.005:
+            p.save()
+            p.translate(cx, cy)
+            p.scale(s, s)
+            p.translate(-cx, -cy)
+            p.drawImage(0, 0, qimg)
+            p.restore()
+        else:
+            p.drawImage(0, 0, qimg)
 
         # Radial countdown timer ring (when a timer is active)
         progress = self._get_timer_progress()
@@ -172,6 +334,16 @@ class OrbWidget(QWidget):
             p.drawArc(rect, 90 * 16, -int(progress * 360 * 16))
 
         p.end()
+
+    def enterEvent(self, event: Any) -> None:
+        self._hovering = True
+        super().enterEvent(event)
+
+    def leaveEvent(self, event: Any) -> None:
+        self._hovering = False
+        if self._state == "idle":
+            self._idle_since = time.monotonic()
+        super().leaveEvent(event)
 
     def mousePressEvent(self, event: Any) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -192,30 +364,44 @@ class OrbWidget(QWidget):
     def mouseReleaseEvent(self, event: Any) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             if self._dragged:
+                self._base_pos = QPoint(self.x(), self.y())
                 self._save_position()
             else:
                 self._on_toggle()
             self._drag_offset = None
             self._press_pos = None
 
-    def _show_menu(self, global_pos: QPoint) -> None:
+    def _build_menu(self, for_tray: bool = False) -> QMenu:
+        import os
+
         menu = QMenu(self)
 
+        if for_tray:
+            a_show = QAction("Show Orb", menu)
+            a_show.triggered.connect(lambda: (self.appear(), setattr(self, "_idle_since", time.monotonic())))
+            menu.addAction(a_show)
+
         hk = self._cfg.get("hotkeys", {}) or {}
-        toggle_hk = str(hk.get("toggle_voice", "alt+b")).title()
-        screen_hk = str(hk.get("voice_with_screen", "alt+shift+b")).title()
+        toggle_hk = str(hk.get("toggle_voice", "ctrl+space")).title()
+        screen_hk = str(hk.get("voice_with_screen", "ctrl+shift+space")).title()
 
         a_toggle = QAction(f"Toggle Voice  ({toggle_hk})", menu)
-        a_toggle.triggered.connect(self._on_toggle)
+        a_toggle.triggered.connect(self._on_hotkey_toggle)
         menu.addAction(a_toggle)
 
         a_screen = QAction(f"Voice + Screen  ({screen_hk})", menu)
-        a_screen.triggered.connect(self._on_screen)
+        a_screen.triggered.connect(self._on_hotkey_screen)
         menu.addAction(a_screen)
 
         a_mute = QAction("Mute / Unmute Mic", menu)
         a_mute.triggered.connect(lambda: self._on_mute())
         menu.addAction(a_mute)
+
+        a_pin = QAction("Pin on Screen (Stay Visible)", menu)
+        a_pin.setCheckable(True)
+        a_pin.setChecked(self._pinned)
+        a_pin.triggered.connect(lambda checked: self.set_pinned(checked))
+        menu.addAction(a_pin)
 
         wake_state = "On" if self._is_wake_enabled() else "Off"
         a_wake = QAction(f"Wake Word (AAKI): {wake_state}", menu)
@@ -241,5 +427,13 @@ class OrbWidget(QWidget):
         a_quit = QAction("Quit AAKI", menu)
         a_quit.triggered.connect(self._on_quit)
         menu.addAction(a_quit)
+        return menu
 
-        menu.exec(global_pos)
+    def _show_menu(self, global_pos: QPoint) -> None:
+        self._menu_open = True
+        try:
+            self._build_menu(for_tray=False).exec(global_pos)
+        finally:
+            self._menu_open = False
+            if self._state == "idle":
+                self._idle_since = time.monotonic()

@@ -158,11 +158,13 @@ class ToolExecutor:
         reminders: ReminderManager | None = None,
         on_screen_request: Callable[[], None] | None = None,
         on_sleep_request: Callable[[], None] | None = None,
+        on_pin_change: Callable[[bool], None] | None = None,
     ) -> None:
         self.timers = timers
         self.reminders = reminders
         self.on_screen_request = on_screen_request
         self.on_sleep_request = on_sleep_request
+        self.on_pin_change = on_pin_change
 
     def declarations(self) -> list[dict[str, Any]]:
         return [
@@ -460,6 +462,16 @@ class ToolExecutor:
                     },
                     "required": ["to", "subject", "body"],
                 },
+            },
+            {
+                "name": "stay_on_screen",
+                "description": "Pin the AAKI orb so it stays visible on screen instead of auto-hiding after returning to idle. Call when the user says 'stay on screen', 'don't disappear', or 'pin yourself'.",
+                "parameters": {"type": "OBJECT", "properties": {}},
+            },
+            {
+                "name": "allow_auto_hide",
+                "description": "Unpin the AAKI orb so it smoothly dissolves back into the background a few seconds after going idle. Call when the user says 'you can hide now' or 'go back to background'.",
+                "parameters": {"type": "OBJECT", "properties": {}},
             },
         ]
 
@@ -861,3 +873,13 @@ class ToolExecutor:
 
     def _tool_draft_email(self, to: str, subject: str, body: str) -> dict[str, Any]:
         return gmail_tool.draft_email(to=to, subject=subject, body=body)
+
+    def _tool_stay_on_screen(self) -> dict[str, Any]:
+        if self.on_pin_change:
+            self.on_pin_change(True)
+        return {"ok": True, "pinned": True, "note": "Orb will stay visible on screen."}
+
+    def _tool_allow_auto_hide(self) -> dict[str, Any]:
+        if self.on_pin_change:
+            self.on_pin_change(False)
+        return {"ok": True, "pinned": False, "note": "Orb will auto-hide after returning to idle."}

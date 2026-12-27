@@ -50,11 +50,16 @@ def main() -> int:
         if orb_ref:
             orb_ref[0].level_changed.emit(level)
 
+    def on_pin_change(pinned: bool) -> None:
+        if orb_ref:
+            orb_ref[0].pin_changed.emit(pinned)
+
     engine = GeminiLiveEngine(
         on_state=on_state,
         on_level=on_level,
         timers=timers,
         reminders=reminders,
+        on_pin_change=on_pin_change,
     )
 
     hk_cfg = cfg.get("hotkeys", {}) or {}
