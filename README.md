@@ -36,17 +36,12 @@ A minimal, real-time floating orb voice assistant for Windows, powered by the **
 - **Multi-turn chat:** stays open naturally until **15 seconds of silence** (configurable via `idle_timeout_s` in `config.yaml`).
 - **Early sleep:** say *"bye"*, *"thanks, that's all"*, or *"go to sleep"*.
 
-### Orb Colors
+### Orb Design
 
-| Color | State |
-|---|---|
-| Blue | Idle (listening for `"AAKI"` or hotkey) |
-| Yellow | Connecting to Gemini Live |
-| Cyan | Listening |
-| Green | Speaking |
-| Slate | Mic muted |
-| Red | Error *(ask "is something wrong with you?")* |
-| Amber ring | Active countdown timer |
+AAKI renders a **real-time procedural liquid-glass iridescent orb** (`aaki/orb_shader.py`) in pure NumPy—an organically morphing pearlescent droplet with thin-film chromatic dispersion, dark refracted rim pockets, and crisp wet specular highlights.
+- **Hover the orb** to see the current live state tooltip (`Idle`, `Connecting`, `Listening`, `Speaking`, `Muted`, `Error`).
+- **Amber radial ring** appears around the orb when a countdown timer is active.
+- *(Custom visual animations for active states coming next.)*
 
 ---
 

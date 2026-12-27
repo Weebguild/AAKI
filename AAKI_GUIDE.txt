@@ -27,15 +27,15 @@
                            (or click the orb / press Ctrl + Space).
 
 
-3. ORB COLOR MEANINGS
----------------------
-  Blue   -> Idle (listening quietly for "AAKI" or hotkey)
-  Yellow -> Connecting to Gemini Live
-  Cyan   -> Listening to you
-  Green  -> Speaking
-  Slate  -> Mic muted
-  Red    -> Error (hover orb or ask "is something wrong with you?")
-  Arc    -> Radial amber ring around the orb = active countdown timer
+3. ORB DESIGN & STATES
+----------------------
+  Idle look: Real-time procedural liquid-glass iridescent orb
+             (aaki/orb_shader.py) — organically morphing pearlescent
+             droplet with thin-film chromatic rim dispersion & wet
+             specular highlights. ~30 FPS, zero extra dependencies.
+  Arc:       Radial amber ring around the orb = active countdown timer.
+  (Custom visual transitions for listening/speaking/connecting/muted
+   are coming next—hover the orb to see its exact live state tooltip.)
 
 
 4. EVERYTHING AAKI CAN DO (33 TOOLS)

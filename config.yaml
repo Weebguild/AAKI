@@ -22,17 +22,11 @@ hotkeys:
   voice_with_screen: ctrl+shift+space
 
 orb:
-  size: 72
-  idle_opacity: 0.72
-  active_opacity: 0.96
-  # Placeholder palette (we'll craft the custom AAKI orb design next!)
-  colors:
-    idle: "#7aa2f7"
-    connecting: "#e0af68"
-    listening: "#7dcfff"
-    speaking: "#9ece6a"
-    muted: "#565f89"
-    error: "#f7768e"
+  size: 88
+  idle_opacity: 0.94
+  active_opacity: 1.0
+  # Organic liquid-glass iridescent orb (aaki/orb_shader.py)
+  # Custom state-specific visual transitions coming next!
 
 audio:
   input_sample_rate: 16000

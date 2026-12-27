@@ -7,10 +7,11 @@ import os
 from typing import Any, Callable
 
 from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QPainter, QPen, QRadialGradient
+from PySide6.QtGui import QAction, QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
 from aaki.config import CONFIG_PATH, MEMORY_PATH, ROUTINES_PATH, load_state, save_state
+from aaki.orb_shader import LiquidOrbShader
 
 
 class OrbWidget(QWidget):
@@ -47,19 +48,12 @@ class OrbWidget(QWidget):
         self._on_quit = on_quit
 
         orb_cfg = cfg.get("orb", {}) or {}
-        self._base_size = int(orb_cfg.get("size", 72))
-        self._canvas = self._base_size + 44  # room for soft glow + radial timer ring
-        self._idle_opacity = float(orb_cfg.get("idle_opacity", 0.72))
-        self._active_opacity = float(orb_cfg.get("active_opacity", 0.96))
-        self._colors = {
-            "idle": "#7aa2f7",
-            "connecting": "#e0af68",
-            "listening": "#7dcfff",
-            "speaking": "#9ece6a",
-            "muted": "#565f89",
-            "error": "#f7768e",
-            **(orb_cfg.get("colors") or {}),
-        }
+        self._base_size = int(orb_cfg.get("size", 88))
+        self._canvas = self._base_size + 48  # room for organic wobble + radial timer ring
+        self._idle_opacity = float(orb_cfg.get("idle_opacity", 0.94))
+        self._active_opacity = float(orb_cfg.get("active_opacity", 1.0))
+        self._shader = LiquidOrbShader(size=self._canvas)
+        self._t = 0.0
 
         self._state = "idle"
         hk = cfg.get("hotkeys", {}) or {}
@@ -128,55 +122,29 @@ class OrbWidget(QWidget):
         self.setToolTip(f"AAKI — {label} done!")
 
     def _tick(self) -> None:
-        self._phase += 0.08
+        speed = 0.036 if self._state == "idle" else 0.055
+        self._t += speed
         self._smooth_level += (self._level - self._smooth_level) * 0.28
         self.update()
 
     def paintEvent(self, event: Any) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+
+        # Real-time procedural liquid-glass iridescent orb
+        frame = self._shader.render_rgba(self._t, level=self._smooth_level)
+        h, w, _ = frame.shape
+        qimg = QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888)
+        p.drawImage(0, 0, qimg)
 
         cx = self.width() / 2.0
         cy = self.height() / 2.0
-        base_r = self._base_size / 2.0
-
-        breath = 0.5 + 0.5 * math.sin(self._phase)
-        if self._state == "connecting":
-            pulse = 1.0 + 0.08 * breath
-        elif self._state in ("listening", "speaking"):
-            pulse = 1.0 + 0.04 * breath + 0.16 * self._smooth_level
-        else:
-            pulse = 1.0 + 0.03 * breath
-
-        color = QColor(self._colors.get(self._state, "#7aa2f7"))
-
-        # Soft outer glow
-        glow_r = base_r * pulse + 16
-        glow = QRadialGradient(cx, cy, glow_r)
-        c_mid = QColor(color)
-        c_mid.setAlpha(110 if self._state in ("listening", "speaking") else 65)
-        c_edge = QColor(color)
-        c_edge.setAlpha(0)
-        glow.setColorAt(0.0, c_mid)
-        glow.setColorAt(0.65, QColor(color.red(), color.green(), color.blue(), 32))
-        glow.setColorAt(1.0, c_edge)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(glow)
-        p.drawEllipse(QRectF(cx - glow_r, cy - glow_r, glow_r * 2, glow_r * 2))
-
-        # Core orb sphere
-        core_r = base_r * pulse * 0.78
-        core = QRadialGradient(cx - core_r * 0.28, cy - core_r * 0.28, core_r * 1.35)
-        core.setColorAt(0.0, color.lighter(155))
-        core.setColorAt(0.55, color)
-        core.setColorAt(1.0, color.darker(190))
-        p.setBrush(core)
-        p.drawEllipse(QRectF(cx - core_r, cy - core_r, core_r * 2, core_r * 2))
 
         # Radial countdown timer ring (when a timer is active)
         progress = self._get_timer_progress()
         if progress is not None:
-            ring_r = base_r + 10
+            ring_r = self._base_size / 2.0 + 12
             rect = QRectF(cx - ring_r, cy - ring_r, ring_r * 2, ring_r * 2)
             pen = QPen(QColor("#e0af68"), 2.5)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
