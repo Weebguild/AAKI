@@ -57,8 +57,9 @@
   - Disappear:   Restless 3D crimson/amber/indigo particle-lattice sphere
                  (aaki/dissolve_shader.py) that trembles & scatters away
   - Vision Mode: Separate magnetic-lens shader (aaki/vision_shader.py)
-                 with dark void pupil, laminar flow lines, and RGB
-                 chromatic aberration shockwaves when watching screen
+                 with fluid alien full-orb contour morphing synced to voice
+                 energy, morphing dark void pupil, domain-warped laminar flow
+                 lines, and RGB chromatic aberration shockwaves when watching screen
   - Timer Mode:  Scratch-built 5-band refractive crystal-sphere countdown
                  (aaki/timer_shader.py) — huge bold digit refracts and
                  folds into concentric cobalt/cyan/gold/red prism halos,

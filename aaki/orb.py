@@ -505,7 +505,7 @@ class OrbWidget(QWidget):
             )
         elif vm >= 0.995:
             frame = self._vision_shader.render_rgba(
-                self._t_wall,
+                self._t,
                 level=self._smooth_level,
                 open_progress=1.0,
             )
@@ -517,7 +517,7 @@ class OrbWidget(QWidget):
                 t_wall=self._t_wall,
             ).astype(np.float32)
             f_vis = self._vision_shader.render_rgba(
-                self._t_wall,
+                self._t,
                 level=self._smooth_level,
                 open_progress=vm,
             ).astype(np.float32)
