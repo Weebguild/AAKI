@@ -125,8 +125,13 @@ class TimerLensShader:
         self._font_big = _load_font(int(self._tex_size * 0.72))
         self._font_med = _load_font(int(self._tex_size * 0.48))
         self._font_sm = _load_font(int(self._tex_size * 0.31))
+        # Precompute angular coordinates for dynamic orbiting caustic light sweeps
+        self._th = th.astype(np.float32)
+        self._ring_rgb_base = self._ring_rgb.copy()
         self._digit_cache: dict[str, tuple[np.ndarray, np.ndarray]] = {}
         self._out = np.empty((self.size, self.size, 4), dtype=np.uint8)
+        self._last_sec: int | None = None
+        self._tick_at: float = -10.0
 
     def _format_label(self, sec: int) -> str:
         sec = max(0, int(sec))
@@ -194,6 +199,19 @@ class TimerLensShader:
         label = self._format_label(cur_sec)
         sharp, glow = self._get_digit_textures(label)
 
+        # Trigger a crisp physical optical shockwave on every second tick (unless paused)
+        if not paused and self._last_sec is not None and cur_sec != self._last_sec:
+            self._tick_at = t_wall
+        self._last_sec = cur_sec
+        tick_age = max(0.0, t_wall - self._tick_at) if not paused else 99.0
+        tick_pulse = math.exp(-tick_age * 4.8) if tick_age < 1.2 else 0.0
+        tick_wave_r = 0.30 + min(0.80, tick_age * 1.15)
+        tick_wave = (
+            np.exp(-0.5 * ((self._rn - tick_wave_r) / 0.065) ** 2.0) * tick_pulse * 0.85
+            if tick_pulse > 0.02
+            else 0.0
+        )
+
         # Subtle horizontal optical transition during last 0.25s of each second (0 always dead center)
         sub = cur_sec - rem
         shift_x = 0.0
@@ -205,21 +223,35 @@ class TimerLensShader:
                 u = 1.0 - (sub / 0.20)
                 shift_x = -(u * u * 0.22)
 
+        # Dynamic orbiting caustic shimmer across the fold-back halo & prism rings
+        motion = 0.0 if paused else t_wall
+        orbit = 0.55 + 0.45 * np.sin(2.0 * self._th - motion * 1.85)
+        orbit2 = 0.62 + 0.38 * np.cos(3.0 * self._th + motion * 1.35)
+        dyn_gain = (0.58 if paused else (1.0 + 0.32 * tick_pulse + 0.18 * min(1.0, float(level))))
+        swirl_x = 0.018 * math.sin(motion * 2.1) if not paused else 0.0
+        swirl_y = 0.014 * math.cos(motion * 1.7) if not paused else 0.0
+
         # Accumulate 5-band spectral refraction from BOTH the primary digit & outer glass fold-back!
         rgb = np.zeros((self.size, self.size, 3), dtype=np.float32)
-        fw = self._fold_weight
+        fw = self._fold_weight * (0.72 + 0.52 * orbit)
 
         for (px, py, col), (fx, fy, _) in zip(self._primary_maps, self._fold_maps):
             s_val = self._sample(sharp, px + shift_x, py)
             g_val = self._sample(glow, px + shift_x, py)
-            f_val = self._sample(glow, fx + shift_x * 0.5, fy) * fw * 1.25
-            intensity = s_val * 0.24 + g_val * 0.22 + f_val * 0.62
+            f_val = self._sample(glow, fx + shift_x * 0.5 + swirl_x, fy + swirl_y) * fw * (1.22 + 0.45 * tick_pulse)
+            intensity = (s_val * 0.24 + g_val * 0.22 + f_val * 0.64) * dyn_gain
             rgb += intensity[..., None] * col
 
-        # Add concentric crystal prism rim ring
+        # Add concentric crystal prism rim ring with live rotating shimmer
         c_px, c_py, _ = self._primary_maps[2]
-        ring_mod = 0.58 + 0.42 * np.clip(self._sample(glow, c_px, c_py) * 2.0, 0.0, 1.0)
-        rgb += self._ring_rgb * ring_mod[..., None] * 0.92
+        ring_mod = (0.42 + 0.58 * orbit2) * (0.58 + 0.42 * np.clip(self._sample(glow, c_px, c_py) * 2.0, 0.0, 1.0))
+        rgb += self._ring_rgb_base * ring_mod[..., None] * (0.92 + 0.48 * tick_pulse)
+
+        # Expanding prismatic tick shockwave ring on every second change
+        if isinstance(tick_wave, np.ndarray):
+            rgb[..., 0] += tick_wave * 0.48
+            rgb[..., 1] += tick_wave * 0.88
+            rgb[..., 2] += tick_wave * 1.15
 
         # Push spectral saturation on the glass halo BEFORE compositing the crisp white digit!
         luma = (0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2])[..., None]
@@ -228,7 +260,7 @@ class TimerLensShader:
 
         # Crisp white core right in the center of the digit (high legibility!)
         core_white = self._sample(sharp, c_px + shift_x, c_py)
-        rgb = np.clip(rgb + (core_white ** 1.15)[..., None] * 0.95, 0.0, 1.0)
+        rgb = np.clip(rgb + (core_white ** 1.15)[..., None] * (0.95 + 0.15 * tick_pulse), 0.0, 1.0)
 
         # Urgency pulse in final 5 seconds
         urgency = 0.0

@@ -405,7 +405,13 @@ class OrbWidget(QWidget):
                 elif ev_kind == "resume":
                     impulse = math.cos(age * 14.0) * decay * 0.65
                     flash_amt = decay * 0.75
-            self._timer_impulse = impulse
+            # Gentle physical tick bounce on every second flip (unless paused)
+            tick_bounce = 0.0
+            if not paused and rem_s > 0.0:
+                sub_t = math.ceil(rem_s) - rem_s
+                if sub_t < 0.25:
+                    tick_bounce = math.exp(-sub_t * 14.0) * 0.42
+            self._timer_impulse = impulse + tick_bounce + self._smooth_level * 0.22
             f_timer = self._timer_shader.render_rgba(
                 remaining_s=rem_s,
                 total_s=tot_s,
