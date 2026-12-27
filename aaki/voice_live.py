@@ -88,16 +88,12 @@ class GeminiLiveEngine:
     def _request_sleep(self) -> None:
         self._pending_sleep = True
         self._pending_turn_done = False
-        self._key_cooldowns: dict[str, float] = {}
-        self._last_key_index = 0
         self._pending_since = time.monotonic()
 
     def _request_hide(self) -> None:
         self._pending_sleep = True
         self._pending_hide = True
         self._pending_turn_done = False
-        self._key_cooldowns: dict[str, float] = {}
-        self._last_key_index = 0
         self._pending_since = time.monotonic()
 
     @property
@@ -153,8 +149,6 @@ class GeminiLiveEngine:
         self._pending_sleep = False
         self._pending_hide = False
         self._pending_turn_done = False
-        self._key_cooldowns: dict[str, float] = {}
-        self._last_key_index = 0
         if self._vision_pulse_timer:
             self._vision_pulse_timer.cancel()
             self._vision_pulse_timer = None
@@ -482,8 +476,6 @@ class GeminiLiveEngine:
                                 self._pending_sleep = False
                                 self._pending_hide = False
                                 self._pending_turn_done = False
-        self._key_cooldowns: dict[str, float] = {}
-        self._last_key_index = 0
                                 self._active = False
                                 if self._stop_event:
                                     self._stop_event.set()
