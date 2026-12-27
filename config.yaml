@@ -39,8 +39,8 @@ audio:
   output_sample_rate: 24000
   chunk_ms: 40
   # Stops laptop speaker echo from cutting AAKI off mid-sentence.
-  # Set to false if you wear headphones and want to interrupt by talking over AAKI.
-  echo_guard: true
+  # Keep false for natural barge-in (talk over AAKI to interrupt it).
+  echo_guard: false
   # Seconds of silence before a live session closes and returns to idle + wake word.
   idle_timeout_s: 15
 
