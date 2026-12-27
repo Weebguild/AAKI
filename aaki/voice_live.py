@@ -500,7 +500,7 @@ class GeminiLiveEngine:
 
                 async def vision_loop() -> None:
                     while self._active and not (self._stop_event and self._stop_event.is_set()):
-                        await asyncio.sleep(4.0)
+                        await asyncio.sleep(8.0)
                         if self._vision_mode and self._active:
                             self._last_activity = time.monotonic()
                             await self._push_screen()

@@ -5,13 +5,14 @@ from __future__ import annotations
 import time
 from typing import Any, Callable
 
-from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPainter, QPen, QPixmap
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 import numpy as np
 
-from aaki.config import CONFIG_PATH, MEMORY_PATH, ROUTINES_PATH, load_state, save_state
+from aaki.config import CONFIG_PATH, MEMORY_PATH, ROOT_DIR, ROUTINES_PATH, load_state, save_state
 from aaki.orb_shader import STATE_PRESETS, LiquidOrbShader, OrbParams, lerp_params
 from aaki.timer_shader import TimerLensShader
 from aaki.vision_shader import VisionLensShader
@@ -135,6 +136,7 @@ class OrbWidget(QWidget):
         self._hide_poll.start(400)
 
         self._setup_tray()
+        self._setup_sounds()
 
     def _restore_position(self) -> None:
         state = load_state()
@@ -276,11 +278,27 @@ class OrbWidget(QWidget):
     def _apply_level(self, level: float) -> None:
         self._level = max(0.0, min(1.0, level))
 
+    def _setup_sounds(self) -> None:
+        self._sound_path = ROOT_DIR / "timer_complete.mp3"
+        self._audio_out = QAudioOutput(self)
+        self._audio_out.setVolume(0.9)
+        self._player = QMediaPlayer(self)
+        self._player.setAudioOutput(self._audio_out)
+        if self._sound_path.exists():
+            self._player.setSource(QUrl.fromLocalFile(str(self._sound_path)))
+
+    def _play_alert_sound(self) -> None:
+        if self._sound_path.exists():
+            self._player.setPosition(0)
+            self._player.play()
+        else:
+            QApplication.beep()
+
     def _on_timer_done(self, label: str) -> None:
         self.appear()
         self._timer_hold_until = time.monotonic() + 1.1
         self._idle_since = time.monotonic()
-        QApplication.beep()
+        self._play_alert_sound()
         self.setToolTip(f"AAKI — {label} done!")
 
     def _tick(self) -> None:

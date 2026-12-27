@@ -91,7 +91,7 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 ### Memory, Notes, Timers & Reminders
 - **Memory:** *"Remember that..."* / *"Forget..."* (stored locally in `memory.json`)
 - **Notes:** *"Note: ..."* (appended with timestamp to `notes.md`)
-- **Timers:** *"Set a 5-minute timer"* (fisheye chromatic glass-lens countdown with golden bloom at `0`)
+- **Timers:** *"Set a 5-minute timer"* (fisheye chromatic glass-lens countdown with golden bloom and custom `timer_complete.mp3` alert at `0`; also used for reminders)
 - **Reminders:** *"Remind me at 9 PM to..."* (persistent across restarts in `reminders.json`)
 
 ### Custom Routines (`routines.yaml`)

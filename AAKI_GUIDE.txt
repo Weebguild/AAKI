@@ -108,7 +108,8 @@
   - Forget:          "Forget what I said about..."
   - Quick notes:     "Note: pick up groceries" (appended to notes.md)
   - Countdown timer: "Set a 5-minute timer" (fisheye chromatic glass
-                     countdown carousel with golden bloom at 0)
+                     countdown carousel with golden bloom + custom
+                     timer_complete.mp3 alert sound at 0)
   - Reminders:       "Remind me at 9 PM to call Mom" (saved in reminders.json;
                      survives restarts!)
   - List / delete:   "What reminders do I have?" / "Delete the Mom reminder"
