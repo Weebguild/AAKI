@@ -5,7 +5,7 @@ A minimal, real-time floating orb voice assistant for Windows, powered by the **
 - **One lightweight Python process** — no Node/Vite, no heavy server stack, no HUD popups
 - **True real-time voice** — bidirectional Gemini Live WebSocket audio with continuous multi-turn conversation
 - **Offline `"AAKI"` wake word** — energy-gated Vosk grammar listener (<1% idle CPU, 1-click toggle)
-- **37 built-in tools** — apps, windows, volume, brightness, media, live web search, screen vision + live Vision Mode, files, clipboard, timers, persistent reminders, notes, memory, custom routines, read/draft Gmail, auto-hide/pin controls, and self-diagnostics
+- **38 built-in tools** — apps, windows, volume, brightness, media, live web search, screen vision + live Vision Mode, files, clipboard, fisheye glass timers (set/cancel), persistent reminders, notes, memory, custom routines, read/draft Gmail, auto-hide/pin controls, and self-diagnostics
 
 ---
 
@@ -57,7 +57,7 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 
 ---
 
-## What AAKI Can Do (37 Tools)
+## What AAKI Can Do (38 Tools)
 
 ### Apps & Windows
 - **Open apps & sites:** *"Open Chrome / VS Code / Spotify / Calculator"*, *"Open YouTube"*
@@ -91,7 +91,7 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 ### Memory, Notes, Timers & Reminders
 - **Memory:** *"Remember that..."* / *"Forget..."* (stored locally in `memory.json`)
 - **Notes:** *"Note: ..."* (appended with timestamp to `notes.md`)
-- **Timers:** *"Set a 5-minute timer"* (fisheye chromatic glass-lens countdown with golden bloom and custom `timer_complete.mp3` alert at `0`; also used for reminders)
+- **Timers:** *"Set a 5-minute timer"* / *"Cancel timer"* (fisheye chromatic glass-lens countdown with curved neighboring digits, RGB refraction, golden bloom, and custom `timer_complete.mp3` alert at `0`; sound also used for reminders)
 - **Reminders:** *"Remind me at 9 PM to..."* (persistent across restarts in `reminders.json`)
 
 ### Custom Routines (`routines.yaml`)

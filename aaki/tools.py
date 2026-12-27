@@ -130,6 +130,18 @@ class TimerManager:
             self._timer = t
             t.start()
 
+    def cancel(self) -> bool:
+        """Cancel the active countdown timer if one is running."""
+        with self._lock:
+            had = self._timer is not None or self._end > 0.0
+            if self._timer:
+                self._timer.cancel()
+                self._timer = None
+            self._end = 0.0
+            self._start = 0.0
+            self._label = ""
+            return had
+
     def _finish(self, label: str) -> None:
         with self._lock:
             self._timer = None
@@ -265,7 +277,7 @@ class ToolExecutor:
             },
             {
                 "name": "set_timer",
-                "description": "Start a countdown timer (shows a radial ring around the orb).",
+                "description": "Start a countdown timer (shows the fisheye chromatic glass timer inside the orb).",
                 "parameters": {
                     "type": "OBJECT",
                     "properties": {
@@ -274,6 +286,11 @@ class ToolExecutor:
                     },
                     "required": ["seconds"],
                 },
+            },
+            {
+                "name": "cancel_timer",
+                "description": "Cancel or turn off the currently running countdown timer and morph back to the normal orb. Call when the user says 'cancel timer', 'stop the timer', or 'turn off the timer'.",
+                "parameters": {"type": "OBJECT", "properties": {}},
             },
             {
                 "name": "add_note",
@@ -625,6 +642,10 @@ class ToolExecutor:
     def _tool_set_timer(self, seconds: int, label: str = "Timer") -> dict[str, Any]:
         self.timers.start(seconds, label)
         return {"ok": True, "seconds": seconds, "label": label}
+
+    def _tool_cancel_timer(self) -> dict[str, Any]:
+        cancelled = self.timers.cancel()
+        return {"ok": True, "cancelled": cancelled}
 
     def _tool_add_note(self, text: str) -> dict[str, Any]:
         stamp = datetime.now().strftime("%Y-%m-%d %H:%M")

@@ -1,9 +1,10 @@
-"""Procedural fisheye chromatic glass-lens timer shader inspired by inspo_timer.mp4.
+"""Procedural fisheye chromatic glass-lens timer shader matching inspo_timer.mp4.
 
 Completely separate from aaki/orb_shader.py (which stays untouched).
-Renders a pitch-black hollow crystal sphere with curved RGB-dispersed glass rim
-reflections and bold white countdown digits rolling horizontally through a real
-spherical fisheye lens warp with chromatic aberration.
+Renders a pitch-black crystal bubble with thick asymmetric RGB-dispersed glass
+caustic arcs, a glowing amber/cyan inner droplet reflection, and bold white
+countdown digits rolling continuously across a spherical fisheye lens warp
+with vivid chromatic aberration.
 """
 
 from __future__ import annotations
@@ -34,15 +35,15 @@ class TimerLensShader:
 
     def __init__(self, size: int = 180) -> None:
         self.size = int(size)
-        lin = np.linspace(-1.32, 1.32, self.size, dtype=np.float32)
+        lin = np.linspace(-1.28, 1.28, self.size, dtype=np.float32)
         self._x, self._y = np.meshgrid(lin, lin)
         self._r = np.sqrt(self._x * self._x + self._y * self._y) + 1e-6
         self._theta = np.arctan2(self._y, self._x)
 
-        self._font_big = _load_font(int(self.size * 0.42))
-        self._font_med = _load_font(int(self.size * 0.28))
-        self._font_sm = _load_font(int(self.size * 0.21))
-        self._strip_cache_key: tuple[str, str] | None = None
+        self._font_big = _load_font(int(self.size * 0.44))
+        self._font_med = _load_font(int(self.size * 0.30))
+        self._font_sm = _load_font(int(self.size * 0.22))
+        self._strip_cache_key: tuple[str, str, str] | None = None
         self._strip_arr: np.ndarray | None = None
 
     def _format_label(self, sec: int) -> str:
@@ -52,15 +53,17 @@ class TimerLensShader:
             return f"{m}:{s:02d}"
         return str(sec)
 
-    def _build_strip(self, cur_label: str, next_label: str) -> np.ndarray:
-        """Render a crisp 2-slot horizontal strip [cur_label | next_label] as float32 (H, W)."""
-        key = (cur_label, next_label)
+    def _build_strip(self, prev_lbl: str, cur_lbl: str, next_lbl: str) -> np.ndarray:
+        """Render a crisp 3-slot strip [prev | cur | next] so neighbors bend inside the rim."""
+        key = (prev_lbl, cur_lbl, next_lbl)
         if self._strip_cache_key == key and self._strip_arr is not None:
             return self._strip_arr
 
-        slot_w = self.size
+        # Tighter slot spacing so adjacent digits curve visibly inside the marble
+        slot_w = int(self.size * 0.54)
+        total_w = slot_w * 3
         h = self.size
-        strip = Image.new("L", (slot_w * 2, h), 0)
+        strip = Image.new("L", (total_w, h), 0)
         draw = ImageDraw.Draw(strip)
 
         def pick_font(lbl: str):
@@ -70,7 +73,9 @@ class TimerLensShader:
                 return self._font_med
             return self._font_sm
 
-        for idx, lbl in enumerate((cur_label, next_label)):
+        for idx, lbl in enumerate((prev_lbl, cur_lbl, next_lbl)):
+            if not lbl:
+                continue
             font = pick_font(lbl)
             bbox = draw.textbbox((0, 0), lbl, font=font)
             tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
@@ -84,10 +89,10 @@ class TimerLensShader:
         return arr
 
     def _sample_strip(self, strip: np.ndarray, ux: np.ndarray, uy: np.ndarray) -> np.ndarray:
-        """Bilinear sample strip given normalized coordinates ux in [0, 2], uy in [0, 1]."""
+        """Bilinear sample strip given ux in [0, 3], uy in [0, 1]."""
         h, w = strip.shape
-        valid = (ux >= 0.0) & (ux <= 2.0) & (uy >= 0.0) & (uy <= 1.0)
-        px = np.clip(ux * (w / 2.0), 0.0, w - 1.001)
+        valid = (ux >= 0.0) & (ux <= 3.0) & (uy >= 0.0) & (uy <= 1.0)
+        px = np.clip(ux * (w / 3.0), 0.0, w - 1.001)
         py = np.clip(uy * h, 0.0, h - 1.001)
         x0 = px.astype(np.int32)
         y0 = py.astype(np.int32)
@@ -95,15 +100,11 @@ class TimerLensShader:
         fy = py - y0
         x1 = np.minimum(x0 + 1, w - 1)
         y1 = np.minimum(y0 + 1, h - 1)
-        c00 = strip[y0, x0]
-        c10 = strip[y0, x1]
-        c01 = strip[y1, x0]
-        c11 = strip[y1, x1]
         val = (
-            c00 * (1.0 - fx) * (1.0 - fy)
-            + c10 * fx * (1.0 - fy)
-            + c01 * (1.0 - fx) * fy
-            + c11 * fx * fy
+            strip[y0, x0] * (1.0 - fx) * (1.0 - fy)
+            + strip[y0, x1] * fx * (1.0 - fy)
+            + strip[y1, x0] * (1.0 - fx) * fy
+            + strip[y1, x1] * fx * fy
         )
         return np.where(valid, val, 0.0)
 
@@ -114,7 +115,6 @@ class TimerLensShader:
         t_wall: float,
         level: float = 0.0,
     ) -> np.ndarray:
-        """Render one crisp HiDPI RGBA frame of the fisheye chromatic glass timer."""
         x = self._x
         y = self._y
         r = self._r
@@ -125,96 +125,119 @@ class TimerLensShader:
         frac = min(1.0, rem / tot)
         lvl = min(1.0, max(0.0, float(level)))
 
-        # Crisp hollow glass sphere
-        glass_r = 0.92 + 0.012 * math.sin(t_wall * 1.4) + 0.03 * lvl
-        sdf = r - glass_r
-        edge_w = 2.6 * (2.64 / self.size)
+        # Gently breathing optical glass sphere
+        glass_r = 0.93 + 0.010 * math.sin(t_wall * 1.35) + 0.025 * lvl
+        # Subtle organic glass wobble around the contour
+        wobble = 0.008 * np.sin(3.0 * th + t_wall * 0.9) + 0.006 * np.cos(5.0 * th - t_wall * 0.7)
+        sdf = r - (glass_r + wobble)
+        edge_w = 2.6 * (2.56 / self.size)
         outer_mask = np.clip((edge_w * 0.5 - sdf) / edge_w, 0.0, 1.0)
         outer_mask = outer_mask * outer_mask * (3.0 - 2.0 * outer_mask)
 
-        # --- Horizontal scrolling countdown carousel ---
+        # --- Continuous rolling carousel (prev, cur, next visible simultaneously) ---
         cur_sec = int(math.ceil(rem))
+        prev_sec = min(int(math.ceil(tot)), cur_sec + 1)
         next_sec = max(0, cur_sec - 1)
         sub = cur_sec - rem  # 0.0 -> 1.0 within current second
-        # Smooth slide across the last 0.42s of each second (holds crisp upright in center!)
-        if sub < 0.58:
-            scroll = 0.0
-        else:
-            u = (sub - 0.58) / 0.42
-            scroll = u * u * (3.0 - 2.0 * u)
+        # Smooth continuous scroll so digits glide like inspo_timer.mp4!
+        scroll = sub ** 1.15 if cur_sec < 60 else (0.0 if sub < 0.55 else ((sub - 0.55) / 0.45) ** 2 * (3.0 - 2.0 * ((sub - 0.55) / 0.45)))
 
-        strip = self._build_strip(self._format_label(cur_sec), self._format_label(next_sec))
+        prev_lbl = self._format_label(prev_sec) if cur_sec < int(math.ceil(tot)) and cur_sec < 60 else ""
+        cur_lbl = self._format_label(cur_sec)
+        next_lbl = self._format_label(next_sec) if cur_sec > 0 and cur_sec < 60 else ""
+        strip = self._build_strip(prev_lbl, cur_lbl, next_lbl)
 
-        # --- Real spherical fisheye lens refraction warp ---
+        # --- Strong spherical fisheye refraction warp (curves & stretches edge digits) ---
         rn = np.clip(r / glass_r, 0.0, 1.0)
-        # Barrel curve stretches digits organically near the glass edge (like inspo_timer!)
-        warp = 1.0 + 1.05 * np.power(rn, 2.35)
-        sx = (x / glass_r) * warp
-        sy = (y / glass_r) * (1.0 + 0.55 * np.power(rn, 2.4))
+        dome_warp = 1.0 + 1.45 * np.power(rn, 2.15)
+        sx = (x / glass_r) * dome_warp
+        sy = (y / glass_r) * (1.0 + 0.72 * np.power(rn, 2.25))
 
-        # RGB chromatic aberration offset (stronger toward rim)
-        ca = 0.022 + 0.068 * np.power(rn, 1.9)
-        ux_r = 0.5 + sx * (0.48 - ca * 0.65) + scroll
-        ux_g = 0.5 + sx * 0.48 + scroll
-        ux_b = 0.5 + sx * (0.48 + ca * 0.65) + scroll
-        uy_base = 0.5 + sy * 0.48
+        # Slight upward curve at the rim so digits wrap across a real sphere
+        y_bend = -0.18 * (x / glass_r) ** 2 * np.sign(y + 1e-4) * np.power(rn, 1.4)
 
-        in_lens = (np.abs(sy) < 1.1) & (rn < 0.99)
-        dr = np.where(in_lens, self._sample_strip(strip, ux_r, uy_base - ca * 0.08 * (y / glass_r)), 0.0)
-        dg = np.where(in_lens, self._sample_strip(strip, ux_g, uy_base), 0.0)
-        db = np.where(in_lens, self._sample_strip(strip, ux_b, uy_base + ca * 0.08 * (y / glass_r)), 0.0)
+        # Center slot is index 1 -> ux=1.5 is center of strip
+        ux_base = 1.5 + sx * 0.62 + scroll
+        uy_base = 0.5 + (sy + y_bend) * 0.48
 
-        # Pitch-black hollow glass interior
-        rgb = np.stack([dr, dg, db], axis=-1)
+        # Strong RGB chromatic aberration split across the curved glass
+        ca_r = 0.018 + 0.088 * np.power(rn, 1.75)
+        ca_y = 0.014 * np.power(rn, 2.0) * (y / glass_r)
+        in_lens = rn < 0.99
 
-        # Warm amber/orange tint on left chromatic fringe, cool cyan on right
-        rgb[..., 0] = np.clip(rgb[..., 0] * 1.08, 0.0, 1.0)
-        rgb[..., 2] = np.clip(rgb[..., 2] * 1.06, 0.0, 1.0)
+        dr = np.where(in_lens, self._sample_strip(strip, ux_base - ca_r * 0.78, uy_base - ca_y), 0.0)
+        dg = np.where(in_lens, self._sample_strip(strip, ux_base, uy_base), 0.0)
+        db = np.where(in_lens, self._sample_strip(strip, ux_base + ca_r * 0.78, uy_base + ca_y), 0.0)
 
-        # --- Curved prismatic glass rim reflections (matching inspo_timer.mp4!) ---
-        rim_outer = np.exp(-(((rn - 0.945) / 0.036) ** 2.0))
-        rim_mid = np.exp(-(((rn - 0.905) / 0.048) ** 2.0))
+        # Soft melting fade at extreme rim so exiting digits dissolve into refraction
+        edge_melt = np.clip(1.0 - np.power(np.maximum(0.0, rn - 0.80) / 0.22, 1.8), 0.0, 1.0)
+        # Boost slightly near the rim so curved digits glow with chromatic fire
+        rim_boost = 1.0 + 0.45 * np.exp(-(((rn - 0.82) / 0.14) ** 2))
 
-        # Left caustic amber-cyan droplet reflection
-        droplet_ang = np.exp(-((th - 2.55) ** 2) / 0.16)
-        droplet_rad = np.exp(-(((rn - 0.72) / 0.11) ** 2.0))
-        droplet_core = np.exp(-(((rn - 0.72) / 0.055) ** 2.0)) * np.exp(-((th - 2.55) ** 2) / 0.06)
+        rgb = np.stack([dr, dg, db], axis=-1) * (edge_melt * rim_boost)[..., None]
 
-        # Right curved rainbow arc
-        right_arc = np.exp(-((th + 0.12) ** 2) / 0.42) * rim_mid
-        top_arc = np.exp(-((th + 1.95) ** 2) / 0.55) * rim_outer
+        # --- Sculptural asymmetric glass caustic arcs (exact inspo_timer.mp4 vibe!) ---
+        # Slowly orbiting light angles so the bubble feels alive and glossy
+        d1 = t_wall * 0.18
+        # Thick glowing lower-left amber/gold droplet with electric cyan core
+        drop_cx = -0.56 + 0.03 * math.sin(t_wall * 1.1)
+        drop_cy = 0.46 + 0.03 * math.cos(t_wall * 0.9)
+        dx = (x - drop_cx) * 1.15
+        dy = (y - drop_cy) * 0.88
+        drop_r = np.sqrt(dx * dx + dy * dy)
+        drop_outer = np.exp(-((drop_r / 0.20) ** 2.6))
+        drop_mid = np.exp(-((drop_r / 0.125) ** 2.4))
+        drop_core = np.exp(-((drop_r / 0.062) ** 2.2))
 
-        # Amber / orange / cyan / cobalt glass spectrum
-        r_r = (
-            np.exp(-(((rn - 0.958) / 0.026) ** 2.0)) * (0.65 + 0.65 * right_arc + 0.45 * top_arc)
-            + droplet_ang * droplet_rad * 1.15
+        # Thick asymmetric sweeping rainbow glass arcs hugging the right & upper-left rims
+        ang_right = np.exp(-((np.sin((th - 0.18 - 0.08 * math.sin(d1)) * 0.5)) ** 2) / 0.18)
+        ang_left = np.exp(-((np.sin((th - 2.65 + 0.08 * math.cos(d1)) * 0.5)) ** 2) / 0.24)
+        ang_top = np.exp(-((np.sin((th + 1.85) * 0.5)) ** 2) / 0.22)
+
+        arc_w_r = np.exp(-(((rn - 0.942) / 0.034) ** 2.0))
+        arc_w_g = np.exp(-(((rn - 0.916) / 0.042) ** 2.0))
+        arc_w_b = np.exp(-(((rn - 0.885) / 0.056) ** 2.0))
+
+        # Second inner sweeping refraction ribbon on the right (like 00:00–00:07 of inspo_timer)
+        inner_r = 0.78 + 0.14 * np.cos((th + 0.2) * 1.2)
+        inner_arc = np.exp(-(((rn - inner_r) / 0.032) ** 2.0)) * np.exp(-((th - 0.05) ** 2) / 0.42) * 0.85
+
+        caustic_r = (
+            arc_w_r * (0.48 + 0.95 * ang_right + 0.82 * ang_left + 0.48 * ang_top)
+            + inner_arc * 1.05
+            + drop_outer * 1.25
         )
-        r_g = (
-            np.exp(-(((rn - 0.935) / 0.030) ** 2.0)) * (0.55 + 0.65 * right_arc + 0.48 * top_arc)
-            + droplet_ang * droplet_rad * 0.78
-            + droplet_core * 0.85
+        caustic_g = (
+            arc_w_g * (0.40 + 0.88 * ang_right + 0.72 * ang_left + 0.56 * ang_top)
+            + inner_arc * 0.88
+            + drop_mid * 1.15
         )
-        r_b = (
-            np.exp(-(((rn - 0.912) / 0.042) ** 2.0)) * (0.85 + 0.75 * right_arc + 0.72 * top_arc)
-            + droplet_core * 1.15
+        caustic_b = (
+            arc_w_b * (0.72 + 1.15 * ang_right + 0.88 * ang_left + 0.88 * ang_top)
+            + inner_arc * 1.20
+            + drop_core * 1.35
         )
 
-        # Subtle progress arc hugging the very outer edge of the glass bubble
-        # Starts at top (-pi/2) and sweeps clockwise as time remains
+        # Crisp thin outer specular edge separating the marble on ANY wallpaper
+        spec_edge = np.exp(-(((rn - 0.975) / 0.015) ** 2.0)) * 0.48
+
+        rgb[..., 0] = np.clip(rgb[..., 0] + caustic_r * 0.82 + spec_edge * 0.78, 0.0, 1.0)
+        rgb[..., 1] = np.clip(rgb[..., 1] + caustic_g * 0.82 + spec_edge * 0.86, 0.0, 1.0)
+        rgb[..., 2] = np.clip(rgb[..., 2] + caustic_b * 0.98 + spec_edge * 1.00, 0.0, 1.0)
+
+        # Subtle outer progress sliver (gold -> cyan as time runs down)
         ang_norm = ((th + math.pi / 2.0) % (2.0 * math.pi)) / (2.0 * math.pi)
         prog_mask = np.clip((frac - ang_norm) * 90.0, 0.0, 1.0)
-        prog_band = np.exp(-(((rn - 0.985) / 0.015) ** 2.0)) * prog_mask * 0.65
-
-        rgb[..., 0] = np.clip(rgb[..., 0] + r_r * 0.78 + prog_band * 0.95, 0.0, 1.0)
-        rgb[..., 1] = np.clip(rgb[..., 1] + r_g * 0.76 + prog_band * 0.80, 0.0, 1.0)
-        rgb[..., 2] = np.clip(rgb[..., 2] + r_b * 0.92 + prog_band * 0.55, 0.0, 1.0)
+        prog_band = np.exp(-(((rn - 0.985) / 0.012) ** 2.0)) * prog_mask * 0.72
+        rgb[..., 0] = np.clip(rgb[..., 0] + prog_band * 1.0, 0.0, 1.0)
+        rgb[..., 1] = np.clip(rgb[..., 1] + prog_band * 0.78, 0.0, 1.0)
+        rgb[..., 2] = np.clip(rgb[..., 2] + prog_band * 0.36, 0.0, 1.0)
 
         # Golden-white finish bloom at 0s
         if rem <= 0.15:
-            bloom = np.exp(-((rn / 0.85) ** 2)) * 0.55
-            rgb = np.clip(rgb + bloom[..., None] * np.array([1.0, 0.86, 0.58], dtype=np.float32), 0.0, 1.0)
+            bloom = np.exp(-((rn / 0.82) ** 2)) * 0.62
+            rgb = np.clip(rgb + bloom[..., None] * np.array([1.0, 0.86, 0.56], dtype=np.float32), 0.0, 1.0)
 
-        # Crisp hollow bubble alpha: pure glossy black marble with razor edge
         out = np.empty((self.size, self.size, 4), dtype=np.uint8)
         out[..., 0] = (rgb[..., 0] * 255.0).astype(np.uint8)
         out[..., 1] = (rgb[..., 1] * 255.0).astype(np.uint8)

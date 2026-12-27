@@ -58,7 +58,7 @@
                  real spherical refraction, RGB fringes & golden bloom
 
 
-4. EVERYTHING AAKI CAN DO (37 TOOLS)
+4. EVERYTHING AAKI CAN DO (38 TOOLS)
 ------------------------------------
 
 [APPS & WINDOWS]
@@ -110,6 +110,7 @@
   - Countdown timer: "Set a 5-minute timer" (fisheye chromatic glass
                      countdown carousel with golden bloom + custom
                      timer_complete.mp3 alert sound at 0)
+  - Cancel timer:    "Cancel timer" / "Stop the timer" / "Turn off timer"
   - Reminders:       "Remind me at 9 PM to call Mom" (saved in reminders.json;
                      survives restarts!)
   - List / delete:   "What reminders do I have?" / "Delete the Mom reminder"
