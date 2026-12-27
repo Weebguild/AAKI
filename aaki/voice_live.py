@@ -63,25 +63,6 @@ class GeminiLiveEngine:
         self._key_cooldowns: dict[str, float] = self._load_cooldowns()
         self._last_key_index = 0
 
-    @staticmethod
-    def _key_hash(key: str) -> str:
-        return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
-
-    def _load_cooldowns(self) -> dict[str, float]:
-        raw = load_state().get("key_cooldowns") or {}
-        now = time.time()
-        return {k: float(v) for k, v in raw.items() if float(v) > now}
-
-    def _mark_cooldown(self, api_key: str, seconds: float = 7200.0) -> None:
-        kh = self._key_hash(api_key)
-        until = time.time() + seconds
-        self._key_cooldowns[kh] = until
-        state = load_state()
-        now = time.time()
-        cleaned = {k: v for k, v in self._key_cooldowns.items() if v > now}
-        state["key_cooldowns"] = cleaned
-        save_state(state)
-
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
         self._stop_event: asyncio.Event | None = None
@@ -105,6 +86,25 @@ class GeminiLiveEngine:
             on_hide_now=self._request_hide,
             on_vision_change=self.set_vision_mode,
         )
+
+    @staticmethod
+    def _key_hash(key: str) -> str:
+        return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+
+    def _load_cooldowns(self) -> dict[str, float]:
+        raw = load_state().get("key_cooldowns") or {}
+        now = time.time()
+        return {k: float(v) for k, v in raw.items() if float(v) > now}
+
+    def _mark_cooldown(self, api_key: str, seconds: float = 7200.0) -> None:
+        kh = self._key_hash(api_key)
+        until = time.time() + seconds
+        self._key_cooldowns[kh] = until
+        state = load_state()
+        now = time.time()
+        cleaned = {k: v for k, v in self._key_cooldowns.items() if v > now}
+        state["key_cooldowns"] = cleaned
+        save_state(state)
 
     def _request_sleep(self) -> None:
         self._pending_sleep = True
