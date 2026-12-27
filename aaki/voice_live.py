@@ -1,0 +1,354 @@
+"""Real-time bidirectional Gemini Live voice engine with audio-reactive levels & tools."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import queue
+import threading
+import time
+from typing import Any, Callable
+
+import numpy as np
+import sounddevice as sd
+from google import genai
+from google.genai import types
+
+from aaki.config import build_system_instruction, get_api_key, load_config
+from aaki.tools import TimerManager, ToolExecutor, capture_screen_jpeg
+
+log = logging.getLogger("aaki.live")
+
+
+def _rms_norm(pcm_int16: bytes) -> float:
+    """Compute normalized RMS loudness (0.0..1.0) from int16 PCM bytes."""
+    if not pcm_int16:
+        return 0.0
+    arr = np.frombuffer(pcm_int16, dtype=np.int16).astype(np.float32)
+    if arr.size == 0:
+        return 0.0
+    rms = float(np.sqrt(np.mean(arr * arr))) / 32768.0
+    return min(1.0, rms * 6.5)
+
+
+class GeminiLiveEngine:
+    """Manages an on-demand Gemini Live WebSocket session in a background asyncio thread."""
+
+    def __init__(
+        self,
+        on_state: Callable[[str, str], None],
+        on_level: Callable[[float], None],
+        timers: TimerManager,
+    ) -> None:
+        self._on_state = on_state
+        self._on_level = on_level
+        self._timers = timers
+
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._thread: threading.Thread | None = None
+        self._stop_event: asyncio.Event | None = None
+        self._session: Any = None
+        self._active = False
+        self._muted = False
+        self._send_screen_on_start = False
+
+        self._out_q: queue.Queue[bytes] = queue.Queue()
+        self._speaking = False
+        self._speak_end_at = 0.0
+        self._last_activity = time.monotonic()
+        self._tools = ToolExecutor(
+            timers=self._timers,
+            on_screen_request=self.send_screen,
+            on_sleep_request=self.stop_session,
+        )
+
+    @property
+    def active(self) -> bool:
+        return self._active
+
+    @property
+    def muted(self) -> bool:
+        return self._muted
+
+    def start_session(self, send_screen: bool = False) -> None:
+        if self._active:
+            if send_screen:
+                self.send_screen()
+            return
+        api_key = get_api_key()
+        if not api_key or api_key == "your-gemini-api-key-here":
+            self._on_state("error", "Missing GEMINI_API_KEY in .env")
+            return
+        self._send_screen_on_start = send_screen
+        self._active = True
+        self._muted = False
+        self._on_state("connecting", "Connecting to Gemini Live...")
+        self._thread = threading.Thread(
+            target=self._thread_main,
+            args=(api_key,),
+            daemon=True,
+            name="aaki-live",
+        )
+        self._thread.start()
+
+    def stop_session(self) -> None:
+        if not self._active:
+            return
+        self._active = False
+        if self._loop and self._stop_event:
+            self._loop.call_soon_threadsafe(self._stop_event.set)
+        self._clear_playback()
+        self._on_level(0.0)
+        self._on_state("idle", "Idle")
+
+    def toggle_session(self, send_screen: bool = False) -> None:
+        if self._active:
+            if send_screen:
+                self.send_screen()
+            else:
+                self.stop_session()
+        else:
+            self.start_session(send_screen=send_screen)
+
+    def toggle_mute(self) -> bool:
+        self._muted = not self._muted
+        if self._active:
+            self._on_state("muted" if self._muted else "listening", "Muted" if self._muted else "Listening")
+        return self._muted
+
+    def send_screen(self) -> None:
+        if not self._active or not self._loop or not self._session:
+            return
+        asyncio.run_coroutine_threadsafe(self._push_screen(), self._loop)
+
+    def _clear_playback(self) -> None:
+        while not self._out_q.empty():
+            try:
+                self._out_q.get_nowait()
+            except queue.Empty:
+                break
+
+    def _thread_main(self, api_key: str) -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        self._loop = loop
+        self._stop_event = asyncio.Event()
+        try:
+            loop.run_until_complete(self._run_session(api_key))
+        except Exception as exc:
+            log.exception("Gemini Live session error")
+            self._on_state("error", str(exc)[:120])
+        finally:
+            self._active = False
+            self._session = None
+            self._clear_playback()
+            self._on_level(0.0)
+            loop.close()
+            self._loop = None
+            self._stop_event = None
+
+    async def _push_screen(self) -> None:
+        if not self._session:
+            return
+        try:
+            jpeg = await asyncio.to_thread(capture_screen_jpeg)
+            await self._session.send_realtime_input(
+                media=types.Blob(data=jpeg, mime_type="image/jpeg")
+            )
+            log.info("Sent screen snapshot (%d bytes)", len(jpeg))
+        except Exception as exc:
+            log.warning("Failed to send screen snapshot: %s", exc)
+
+    async def _run_session(self, api_key: str) -> None:
+        cfg = load_config()
+        model = str(cfg.get("model", "gemini-live-1"))
+        voice = str(cfg.get("voice", "Charon"))
+        audio_cfg = cfg.get("audio", {}) or {}
+        in_rate = int(audio_cfg.get("input_sample_rate", 16000))
+        out_rate = int(audio_cfg.get("output_sample_rate", 24000))
+        chunk_ms = int(audio_cfg.get("chunk_ms", 40))
+        echo_guard = bool(audio_cfg.get("echo_guard", True))
+        idle_timeout_s = float(audio_cfg.get("idle_timeout_s", 45))
+        in_block = max(256, int(in_rate * chunk_ms / 1000))
+        self._last_activity = time.monotonic()
+
+        system_instruction = build_system_instruction(cfg)
+        declarations = self._tools.declarations()
+
+        live_config = types.LiveConnectConfig(
+            response_modalities=["AUDIO"],
+            speech_config=types.SpeechConfig(
+                voice_config=types.VoiceConfig(
+                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice)
+                )
+            ),
+            system_instruction=types.Content(
+                parts=[types.Part.from_text(text=system_instruction)]
+            ),
+            tools=[types.Tool(function_declarations=declarations)],
+        )
+
+        client = genai.Client(
+            api_key=api_key,
+            http_options={"api_version": "v1beta"},
+        )
+
+        in_queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=64)
+        loop = asyncio.get_running_loop()
+
+        def mic_callback(indata: np.ndarray, frames: int, time_info: Any, status: Any) -> None:
+            if self._muted or not self._active:
+                return
+            if echo_guard and (
+                self._speaking
+                or not self._out_q.empty()
+                or time.monotonic() < self._speak_end_at
+            ):
+                return
+            pcm = indata.tobytes()
+            level = _rms_norm(pcm)
+            if not self._speaking:
+                self._on_level(level)
+                if level > 0.08:
+                    self._last_activity = time.monotonic()
+            try:
+                loop.call_soon_threadsafe(in_queue.put_nowait, pcm)
+            except asyncio.QueueFull:
+                pass
+
+        out_buf = bytearray()
+
+        def spk_callback(outdata: np.ndarray, frames: int, time_info: Any, status: Any) -> None:
+            needed = frames * 2  # int16 mono = 2 bytes/sample
+            while len(out_buf) < needed:
+                try:
+                    out_buf.extend(self._out_q.get_nowait())
+                except queue.Empty:
+                    break
+            if len(out_buf) >= needed:
+                chunk = bytes(out_buf[:needed])
+                del out_buf[:needed]
+                self._speaking = True
+                self._on_level(_rms_norm(chunk))
+                outdata[:, 0] = np.frombuffer(chunk, dtype=np.int16)
+            else:
+                if out_buf:
+                    rem = bytes(out_buf)
+                    out_buf.clear()
+                    arr = np.frombuffer(rem, dtype=np.int16)
+                    outdata[: arr.size, 0] = arr
+                    outdata[arr.size :, 0] = 0
+                else:
+                    outdata.fill(0)
+                    if self._speaking:
+                        self._speaking = False
+                        self._speak_end_at = time.monotonic() + 0.35
+                        self._last_activity = time.monotonic()
+                        self._on_level(0.0)
+                        if self._active and not self._muted:
+                            self._on_state("listening", "Listening")
+
+        async with client.aio.live.connect(model=model, config=live_config) as session:
+            self._session = session
+            self._on_state("listening", "Listening")
+
+            if self._send_screen_on_start:
+                await self._push_screen()
+
+            with (
+                sd.InputStream(
+                    samplerate=in_rate,
+                    channels=1,
+                    dtype="int16",
+                    blocksize=in_block,
+                    callback=mic_callback,
+                ),
+                sd.OutputStream(
+                    samplerate=out_rate,
+                    channels=1,
+                    dtype="int16",
+                    blocksize=max(256, int(out_rate * chunk_ms / 1000)),
+                    callback=spk_callback,
+                ),
+            ):
+
+                async def send_loop() -> None:
+                    while self._active and not (self._stop_event and self._stop_event.is_set()):
+                        try:
+                            pcm = await asyncio.wait_for(in_queue.get(), timeout=0.15)
+                        except asyncio.TimeoutError:
+                            continue
+                        await session.send_realtime_input(
+                            audio=types.Blob(data=pcm, mime_type=f"audio/pcm;rate={in_rate}")
+                        )
+
+                async def recv_loop() -> None:
+                    async for msg in session.receive():
+                        if not self._active or (self._stop_event and self._stop_event.is_set()):
+                            break
+                        sc = getattr(msg, "server_content", None)
+                        if sc:
+                            if getattr(sc, "interrupted", False):
+                                self._clear_playback()
+                                out_buf.clear()
+                                self._speaking = False
+                                self._on_state("listening", "Listening")
+                            mt = getattr(sc, "model_turn", None)
+                            if mt and getattr(mt, "parts", None):
+                                for part in mt.parts:
+                                    inline = getattr(part, "inline_data", None)
+                                    if inline and getattr(inline, "data", None):
+                                        self._on_state("speaking", "Speaking")
+                                        self._out_q.put(inline.data)
+                            if getattr(sc, "turn_complete", False) and self._out_q.empty():
+                                self._on_state("muted" if self._muted else "listening", "Listening")
+
+                        tc = getattr(msg, "tool_call", None)
+                        if tc and getattr(tc, "function_calls", None):
+                            self._last_activity = time.monotonic()
+                            responses = []
+                            for fc in tc.function_calls:
+                                res = await asyncio.to_thread(
+                                    self._tools.execute, fc.name, dict(fc.args or {})
+                                )
+                                responses.append(
+                                    types.FunctionResponse(
+                                        id=fc.id,
+                                        name=fc.name,
+                                        response=res,
+                                    )
+                                )
+                            await session.send_tool_response(function_responses=responses)
+
+                async def idle_watchdog() -> None:
+                    if idle_timeout_s <= 0:
+                        await self._stop_event.wait()
+                        return
+                    while self._active and not (self._stop_event and self._stop_event.is_set()):
+                        await asyncio.sleep(1.0)
+                        if self._speaking or not self._out_q.empty():
+                            self._last_activity = time.monotonic()
+                            continue
+                        if time.monotonic() - self._last_activity >= idle_timeout_s:
+                            log.info("Idle timeout (%.0fs) reached; returning to idle.", idle_timeout_s)
+                            self._active = False
+                            if self._stop_event:
+                                self._stop_event.set()
+                            self._on_state("idle", "Idle")
+                            break
+
+                send_task = asyncio.create_task(send_loop())
+                recv_task = asyncio.create_task(recv_loop())
+                idle_task = asyncio.create_task(idle_watchdog())
+                stop_task = asyncio.create_task(self._stop_event.wait())
+
+                done, pending = await asyncio.wait(
+                    {send_task, recv_task, idle_task, stop_task},
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
+
+        if self._active:
+            self._on_state("idle", "Idle")

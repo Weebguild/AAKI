@@ -1,0 +1,142 @@
+"""Configuration, local memory, routines, and state persistence for AAKI."""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+from dotenv import load_dotenv
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+CONFIG_PATH = ROOT_DIR / "config.yaml"
+ROUTINES_PATH = ROOT_DIR / "routines.yaml"
+MEMORY_PATH = ROOT_DIR / "memory.json"
+STATE_PATH = ROOT_DIR / "aaki_state.json"
+NOTES_PATH = ROOT_DIR / "notes.md"
+ENV_PATH = ROOT_DIR / ".env"
+
+
+def load_env() -> None:
+    if ENV_PATH.exists():
+        load_dotenv(ENV_PATH, override=False)
+
+
+def get_api_key() -> str:
+    load_env()
+    return os.environ.get("GEMINI_API_KEY", "").strip()
+
+
+def load_config() -> dict[str, Any]:
+    if not CONFIG_PATH.exists():
+        return {}
+    with CONFIG_PATH.open("r", encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def load_routines() -> dict[str, Any]:
+    if not ROUTINES_PATH.exists():
+        return {}
+    with ROUTINES_PATH.open("r", encoding="utf-8") as f:
+        data = yaml.safe_load(f) or {}
+    return data.get("routines", {}) or {}
+
+
+def load_memory() -> dict[str, Any]:
+    if not MEMORY_PATH.exists():
+        return {"user_name": "", "facts": []}
+    try:
+        with MEMORY_PATH.open("r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return {"user_name": "", "facts": []}
+        data.setdefault("facts", [])
+        return data
+    except Exception:
+        return {"user_name": "", "facts": []}
+
+
+def save_memory(memory: dict[str, Any]) -> None:
+    with MEMORY_PATH.open("w", encoding="utf-8") as f:
+        json.dump(memory, f, indent=2, ensure_ascii=False)
+
+
+def load_state() -> dict[str, Any]:
+    if not STATE_PATH.exists():
+        return {}
+    try:
+        with STATE_PATH.open("r", encoding="utf-8") as f:
+            return json.load(f) or {}
+    except Exception:
+        return {}
+
+
+def save_state(state: dict[str, Any]) -> None:
+    try:
+        with STATE_PATH.open("w", encoding="utf-8") as f:
+            json.dump(state, f, indent=2)
+    except Exception:
+        pass
+
+
+def build_system_instruction(cfg: dict[str, Any]) -> str:
+    mem = load_memory()
+    user_name = cfg.get("user_name") or mem.get("user_name") or "User"
+    city = cfg.get("city", "Kolkata")
+    now = datetime.now().strftime("%A, %B %d, %Y %I:%M %p")
+    base = (cfg.get("personality") or "You are AAKI, a concise voice assistant.").format(
+        user_name=user_name
+    )
+
+    parts = [
+        base.strip(),
+        f"Current local date and time: {now}. Default city: {city}.",
+    ]
+
+    facts = [str(x).strip() for x in mem.get("facts", []) if str(x).strip()]
+    if facts:
+        fact_lines = "\n".join(f"- {fact}" for fact in facts)
+        parts.append(f"Things you remember about {user_name}:\n{fact_lines}")
+
+    routines = load_routines()
+    if routines:
+        names = ", ".join(
+            f'"{name}" ({meta.get("description", "custom routine")})'
+            for name, meta in routines.items()
+        )
+        parts.append(f"Available custom routines (via run_routine): {names}.")
+
+    audio_cfg = cfg.get("audio", {}) or {}
+    hk_cfg = cfg.get("hotkeys", {}) or {}
+    wake_on = bool(cfg.get("wake_word_enabled", True))
+    aliases = cfg.get("wake_word_aliases") or [cfg.get("wake_word", "aaki")]
+    idle_s = int(audio_cfg.get("idle_timeout_s", 45))
+    echo_guard = bool(audio_cfg.get("echo_guard", True))
+    model = cfg.get("model", "gemini-live-1")
+    voice = cfg.get("voice", "Charon")
+
+    self_knowledge = (
+        "How you work (self-knowledge):\n"
+        f"- You run as one lightweight Python process with a frameless PySide6 floating orb.\n"
+        f"- Voice engine: Gemini Live bidirectional audio WebSocket (model: {model}, voice: {voice}).\n"
+        f"- Activation: click the orb, press {hk_cfg.get('toggle_voice', 'ctrl+space')} (voice), "
+        f"press {hk_cfg.get('voice_with_screen', 'ctrl+shift+space')} (voice + screen snapshot), "
+        f"or say the wake word (offline energy-gated Vosk grammar listener; enabled={wake_on}, "
+        f"aliases={', '.join(str(a) for a in aliases)}).\n"
+        f"- While your live session is open, the wake-word listener pauses so both don't fight over the mic.\n"
+        f"- Echo guard is {'ON' if echo_guard else 'OFF'} (mutes mic upload while you speak + 0.35s tail to prevent speaker echo cutoffs).\n"
+        f"- Auto-idle: if nobody speaks for {idle_s} seconds, your live session automatically closes and returns to idle + wake word.\n"
+        f"- If the user says goodbye, thanks, or asks you to sleep/stop listening, say a brief bye and call go_to_sleep.\n"
+        f"- Orb colors: blue=idle, yellow=connecting, cyan=listening, green=speaking, slate=muted, red=error.\n"
+        f"- Local files: config.yaml (settings), routines.yaml (macros), memory.json (remembered facts), "
+        f"notes.md (quick notes), .env (API key), aaki.log (logs).\n"
+        f"- Diagnostics: whenever the user asks if something is wrong, why you missed a wake word, or how you're doing, "
+        f"call get_aaki_diagnostics first and report any real issues plainly. Be honest if a feature doesn't exist "
+        f"(you do not autonomously click/control arbitrary desktop apps yet)."
+    )
+    parts.append(self_knowledge)
+
+    return "\n\n".join(parts)

@@ -1,0 +1,113 @@
+"""Single entry point for AAKI."""
+
+from __future__ import annotations
+
+import logging
+import sys
+
+from PySide6.QtWidgets import QApplication
+
+from aaki.config import ROOT_DIR, load_config
+from aaki.hotkeys import GlobalHotkeyListener
+from aaki.orb import OrbWidget
+from aaki.tools import TimerManager
+from aaki.voice_live import GeminiLiveEngine
+from aaki.wakeword import WakeWordListener
+
+
+def _setup_logging() -> None:
+    log_path = ROOT_DIR / "aaki.log"
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=[logging.FileHandler(log_path, encoding="utf-8")],
+    )
+
+
+def main() -> int:
+    _setup_logging()
+    cfg = load_config()
+    app = QApplication(sys.argv)
+    app.setApplicationName("AAKI")
+    app.setQuitOnLastWindowClosed(False)
+
+    orb_ref: list[OrbWidget] = []
+
+    def on_timer_done(label: str) -> None:
+        if orb_ref:
+            orb_ref[0].timer_finished.emit(label)
+
+    timers = TimerManager(on_done=on_timer_done)
+
+    def on_state(state: str, note: str) -> None:
+        if orb_ref:
+            orb_ref[0].state_changed.emit(state, note)
+
+    def on_level(level: float) -> None:
+        if orb_ref:
+            orb_ref[0].level_changed.emit(level)
+
+    engine = GeminiLiveEngine(on_state=on_state, on_level=on_level, timers=timers)
+
+    hk_cfg = cfg.get("hotkeys", {}) or {}
+    toggle_key = str(hk_cfg.get("toggle_voice", "alt+space"))
+    screen_key = str(hk_cfg.get("voice_with_screen", "alt+shift+space"))
+
+    def quit_app() -> None:
+        wake.stop()
+        hotkeys.stop()
+        engine.stop_session()
+        app.quit()
+
+    def on_wake_trigger() -> None:
+        if not engine.active:
+            engine.start_session(send_screen=False)
+
+    wake_enabled = bool(cfg.get("wake_word_enabled", True))
+    aliases = list(cfg.get("wake_word_aliases") or [cfg.get("wake_word", "aaki")])
+    audio_cfg = cfg.get("audio", {}) or {}
+
+    wake = WakeWordListener(
+        aliases=aliases,
+        on_wake=lambda: orb_ref[0].wake_detected.emit() if orb_ref else None,
+        is_paused=lambda: engine.active,
+        sample_rate=int(audio_cfg.get("input_sample_rate", 16000)),
+    )
+
+    def toggle_wake() -> bool:
+        new_val = not wake.enabled
+        wake.set_enabled(new_val)
+        return new_val
+
+    orb = OrbWidget(
+        cfg=cfg,
+        on_toggle=lambda: engine.toggle_session(send_screen=False),
+        on_screen=lambda: engine.toggle_session(send_screen=True),
+        on_mute=engine.toggle_mute,
+        on_wake=on_wake_trigger,
+        on_toggle_wake=toggle_wake,
+        is_wake_enabled=lambda: wake.enabled,
+        get_timer_progress=timers.progress,
+        on_quit=quit_app,
+    )
+    orb_ref.append(orb)
+
+    if wake_enabled:
+        wake.start()
+    else:
+        wake.set_enabled(False)
+
+    hotkeys = GlobalHotkeyListener(
+        [
+            (toggle_key, orb.hotkey_toggle.emit),
+            (screen_key, orb.hotkey_screen.emit),
+        ]
+    )
+    hotkeys.start()
+
+    orb.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

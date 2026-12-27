@@ -1,0 +1,9 @@
+.venv/
+.env
+.models/
+__pycache__/
+*.pyc
+notes.md
+aaki_state.json
+aaki.log
+reminders.json

@@ -1,0 +1,23 @@
+# Personal voice macros — say "run focus mode", "wind down", or "morning brief"
+routines:
+  focus mode:
+    description: "Set volume low and open YouTube lo-fi for deep focus."
+    actions:
+      - type: set_volume
+        level: 25
+      - type: open_url
+        url: "https://www.youtube.com/results?search_query=lofi+hip+hop+radio"
+
+  wind down:
+    description: "Pause media and lower volume."
+    actions:
+      - type: media_control
+        action: pause
+      - type: set_volume
+        level: 15
+
+  morning brief:
+    description: "Check today's weather and system status."
+    actions:
+      - type: get_weather
+      - type: get_system_status

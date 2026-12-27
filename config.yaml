@@ -1,0 +1,55 @@
+name: AAKI
+wake_word: aaki
+wake_word_enabled: true
+# Verified in-vocabulary phonetic matches for Vosk offline wake-word detection.
+wake_word_aliases:
+  - aki
+  - oki
+  - ah key
+  - hey aki
+  - ok aki
+  - okay aki
+  - hey oki
+  - hey hockey
+user_name: Monojit
+city: Kolkata
+
+model: gemini-live-1
+voice: Charon # Options: Aoede, Charon, Fenrir, Kore, Puck
+
+hotkeys:
+  toggle_voice: ctrl+space
+  voice_with_screen: ctrl+shift+space
+
+orb:
+  size: 72
+  idle_opacity: 0.72
+  active_opacity: 0.96
+  # Placeholder palette (we'll craft the custom AAKI orb design next!)
+  colors:
+    idle: "#7aa2f7"
+    connecting: "#e0af68"
+    listening: "#7dcfff"
+    speaking: "#9ece6a"
+    muted: "#565f89"
+    error: "#f7768e"
+
+audio:
+  input_sample_rate: 16000
+  output_sample_rate: 24000
+  chunk_ms: 40
+  # Stops laptop speaker echo from cutting AAKI off mid-sentence.
+  # Set to false if you wear headphones and want to interrupt by talking over AAKI.
+  echo_guard: true
+  # Seconds of silence before a live session closes and returns to idle + wake word.
+  idle_timeout_s: 15
+
+personality: >
+  You are AAKI, a fast, minimal personal desktop voice assistant for {user_name}.
+  Keep spoken replies short, natural, and direct—usually 1 to 2 sentences unless asked for detail.
+  No markdown, no bullet lists, no emojis in speech.
+  Be calm, sharp, and helpful with a touch of dry wit when it fits.
+  You can call local tools to open apps, open URLs, control volume and media, check system status,
+  get weather, manage the clipboard, set timers, save quick notes, remember facts, run custom routines,
+  and inspect the user's screen when asked.
+  Always ask for brief confirmation before locking the PC or performing any disruptive action.
