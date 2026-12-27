@@ -81,6 +81,7 @@ class OrbWidget(QWidget):
         self._timer_mix = 0.0   # 0.0 = normal orb, 1.0 = fisheye glass timer
         self._timer_hold_until = 0.0
         self._last_timer_total = 1.0
+        self._timer_impulse = 0.0
 
         # Smooth organic show/hide animation state
         self._vis = 1.0             # 0.0 (hidden) .. 1.0 (fully visible)
@@ -400,6 +401,7 @@ class OrbWidget(QWidget):
                 elif ev_kind == "resume":
                     impulse = math.cos(age * 14.0) * decay * 0.65
                     flash_amt = decay * 0.75
+            self._timer_impulse = impulse
             f_timer = self._timer_shader.render_rgba(
                 remaining_s=rem_s,
                 total_s=tot_s,
@@ -449,8 +451,8 @@ class OrbWidget(QWidget):
         qimg = QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888)
         qimg.setDevicePixelRatio(self._dpr)
 
-        # Apply smooth elastic scale during appear/dissolve
-        s = max(0.18, self._vis)
+        # Apply smooth elastic scale during appear/dissolve (+ live timer recoil)
+        s = max(0.18, self._vis) * (1.0 + self._timer_impulse * 0.11)
         cx = self.width() / 2.0
         cy = self.height() / 2.0
         if abs(s - 1.0) > 0.005:

@@ -128,8 +128,9 @@ class WakeWordListener:
 
         log.info("Wake-word listener ready for: %s", ", ".join(self._aliases))
         block = int(self._sample_rate * 0.1)  # 100 ms chunks = fewer wakeups = lower battery
-        rms_threshold = 220.0  # int16 RMS gate tuned for quiet laptop mic arrays
+        rms_threshold = 240.0  # int16 RMS gate tuned for quiet laptop mic arrays
         hang_until = 0.0
+        speech_streak = 0
 
         while not self._stop.is_set():
             if not self._enabled or self._is_paused():
@@ -149,9 +150,18 @@ class WakeWordListener:
                         if now < self._cooldown_until:
                             continue
                         arr = data[:, 0].astype(np.float32)
-                        rms = float(np.sqrt(np.mean(arr * arr))) if arr.size else 0.0
-                        if rms >= rms_threshold:
-                            hang_until = now + 0.9
+                        if not arr.size:
+                            continue
+                        rms = float(np.sqrt(np.mean(arr * arr)))
+                        peak = float(np.max(np.abs(arr)))
+                        crest = peak / (rms + 1e-6)
+                        # Reject sharp keyboard key-click transients (high crest factor)
+                        if rms >= rms_threshold and crest < 7.5:
+                            speech_streak += 1
+                            if speech_streak >= 2:  # >=200 ms sustained voice before running Vosk
+                                hang_until = now + 0.9
+                        else:
+                            speech_streak = 0
                         if now > hang_until:
                             continue
                         pcm = data.tobytes()

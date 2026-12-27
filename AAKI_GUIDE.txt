@@ -53,11 +53,11 @@
   - Vision Mode: Separate magnetic-lens shader (aaki/vision_shader.py)
                  with dark void pupil, laminar flow lines, and RGB
                  chromatic aberration shockwaves when watching screen
-  - Timer Mode:  Separate silky fisheye chromatic glass-lens countdown
-                 (aaki/timer_shader.py) — curved digits with RGB fringes,
-                 physical spring reactions (+time expands cyan, -time
-                 compresses amber, pause freezes smoked glass, final 5s
-                 heartbeat glow) + golden bloom & timer_complete.mp3 at 0
+  - Timer Mode:  2x-supersampled LUT fisheye glass-lens countdown
+                 (aaki/timer_shader.py, ~1.5 ms/frame!) — curved digits
+                 with RGB fringes, physical spring reactions (+time expands
+                 cyan, -time compresses amber, pause freezes smoked glass,
+                 final 5s heartbeat glow) + golden bloom & timer_complete.mp3
 
 
 4. EVERYTHING AAKI CAN DO (42 TOOLS)

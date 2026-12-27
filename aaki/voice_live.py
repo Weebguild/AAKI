@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import queue
 import threading
@@ -14,7 +15,7 @@ import sounddevice as sd
 from google import genai
 from google.genai import types
 
-from aaki.config import build_system_instruction, get_api_keys, load_config
+from aaki.config import build_system_instruction, get_api_keys, load_config, load_state, save_state
 from aaki.reminders import ReminderManager
 from aaki.tools import TimerManager, ToolExecutor, capture_screen_jpeg
 
@@ -58,8 +59,28 @@ class GeminiLiveEngine:
         self._pending_hide = False
         self._pending_since = 0.0
         self._pending_turn_done = False
-        self._key_cooldowns: dict[str, float] = {}
+        self._speech_hits = 0
+        self._key_cooldowns: dict[str, float] = self._load_cooldowns()
         self._last_key_index = 0
+
+    @staticmethod
+    def _key_hash(key: str) -> str:
+        return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+
+    def _load_cooldowns(self) -> dict[str, float]:
+        raw = load_state().get("key_cooldowns") or {}
+        now = time.time()
+        return {k: float(v) for k, v in raw.items() if float(v) > now}
+
+    def _mark_cooldown(self, api_key: str, seconds: float = 7200.0) -> None:
+        kh = self._key_hash(api_key)
+        until = time.time() + seconds
+        self._key_cooldowns[kh] = until
+        state = load_state()
+        now = time.time()
+        cleaned = {k: v for k, v in self._key_cooldowns.items() if v > now}
+        state["key_cooldowns"] = cleaned
+        save_state(state)
 
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
@@ -106,11 +127,11 @@ class GeminiLiveEngine:
 
     def _ordered_available_keys(self) -> list[tuple[int, str]]:
         keys = get_api_keys()
-        now = time.monotonic()
-        avail = [(i, k) for i, k in enumerate(keys) if now >= self._key_cooldowns.get(k, 0.0)]
+        now = time.time()
+        avail = [(i, k) for i, k in enumerate(keys) if now >= self._key_cooldowns.get(self._key_hash(k), 0.0)]
         # If every key is on cooldown, still try them in order (oldest cooldown first)
         if not avail and keys:
-            avail = sorted(enumerate(keys), key=lambda ik: self._key_cooldowns.get(ik[1], 0.0))
+            avail = sorted(enumerate(keys), key=lambda ik: self._key_cooldowns.get(self._key_hash(ik[1]), 0.0))
         return avail
 
     @staticmethod
@@ -235,12 +256,12 @@ class GeminiLiveEngine:
                 except Exception as exc:
                     last_exc = exc
                     if self._is_quota_error(exc) and attempt + 1 < total:
-                        log.warning("Gemini API key #%d hit quota/limit; cooling down 5 min and trying next key.", idx + 1)
-                        self._key_cooldowns[api_key] = time.monotonic() + 300.0
+                        log.warning("Gemini API key #%d hit quota/limit; cooling down 2h and trying next key.", idx + 1)
+                        self._mark_cooldown(api_key, 7200.0)
                         self._clear_playback()
                         continue
                     if self._is_quota_error(exc):
-                        self._key_cooldowns[api_key] = time.monotonic() + 300.0
+                        self._mark_cooldown(api_key, 7200.0)
                     break
             if last_exc is not None:
                 log.exception("Gemini Live session error", exc_info=last_exc)
@@ -338,8 +359,19 @@ class GeminiLiveEngine:
             else:
                 self._barge_hits = 0
                 self._on_level(level)
-                if level > 0.04:
-                    self._last_activity = now
+                # Sustained-voice check: ignore sharp 1-2 frame keyboard clicks & ambient fan noise
+                # so real silence actually triggers the 15s idle timeout (saves API quota!).
+                arr_i16 = indata[:, 0].astype(np.float32)
+                peak = float(np.max(np.abs(arr_i16))) / 32768.0 if arr_i16.size else 0.0
+                rms_f = float(np.sqrt(np.mean(arr_i16 * arr_i16))) / 32768.0 + 1e-6 if arr_i16.size else 1e-6
+                crest = peak / rms_f
+                is_speech_like = level >= 0.11 and crest < 8.5
+                if is_speech_like:
+                    self._speech_hits += 1
+                    if self._speech_hits >= 3:
+                        self._last_activity = now
+                else:
+                    self._speech_hits = 0
             try:
                 loop.call_soon_threadsafe(in_queue.put_nowait, pcm)
             except asyncio.QueueFull:
