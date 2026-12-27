@@ -36,13 +36,22 @@ A minimal, real-time floating orb voice assistant for Windows, powered by the **
 - **Multi-turn chat:** stays open naturally until **15 seconds of silence** (configurable via `idle_timeout_s` in `config.yaml`).
 - **Early sleep:** say *"bye"*, *"thanks, that's all"*, or *"go to sleep"*.
 
-### Orb Design
+### Orb Design & States
 
-AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_shader.py`) in pure NumPy—deep obsidian basins sculpted by flowing liquid ridges, electric thin-film iridescence (magenta, violet, cyan, gold, emerald), and mirror-sharp chrome highlights.
-- **Audio-reactive:** expands, flexes, ripples, accelerates, shifts iridescent bands, and blooms subtly in sync with your voice and AAKI's voice.
-- **Hover the orb** to see the current live state tooltip (`Idle`, `Connecting`, `Listening`, `Speaking`, `Muted`, `Error`).
+AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_shader.py`) in pure NumPy—smoothly interpolating across 7 distinct physical states:
+
+| State | Visual Signature |
+|---|---|
+| **Idle** | Calm flowing obsidian droplet with balanced oil-slick iridescence |
+| **Connecting** | Tight cool silver-cyan/violet gathering swirl |
+| **Listening** | Alert expansion, electric cyan/cobalt ridges reacting to your voice |
+| **Thinking** | Faster fine ripples with focused amber/gold + violet sheen |
+| **Speaking** | Peak fluid flex & vivid chromatic oil-slick boost synced to AAKI's voice |
+| **Muted** | Frozen matte gunmetal sphere, 0% color, diagonal brushed-silver lens slash |
+| **Error** | Fractured obsidian plates, pulsing crimson/amber molten veins, broken orbiting arc |
+
+- **Hover the orb** for the live state tooltip.
 - **Amber radial ring** appears around the orb when a countdown timer is active.
-- *(Custom visual animations for active states coming next.)*
 
 ---
 

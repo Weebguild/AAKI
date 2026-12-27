@@ -335,6 +335,7 @@ class GeminiLiveEngine:
                             tc = getattr(msg, "tool_call", None)
                             if tc and getattr(tc, "function_calls", None):
                                 self._last_activity = time.monotonic()
+                                self._on_state("thinking", "Thinking...")
                                 responses = []
                                 for fc in tc.function_calls:
                                     res = await asyncio.to_thread(

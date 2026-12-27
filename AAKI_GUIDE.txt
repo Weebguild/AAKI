@@ -29,17 +29,20 @@
 
 3. ORB DESIGN & STATES
 ----------------------
-  Idle look:     Real-time HiDPI dark liquid-chrome oil-slick orb
-                 (aaki/orb_shader.py) — deep obsidian basins sculpted by
-                 flowing ridges, vivid thin-film iridescence (magenta,
-                 violet, cyan, gold, emerald), and mirror-sharp chrome
-                 highlights. ~30 FPS, zero extra dependencies.
-  Audio-reactive: Stretches, ripples, accelerates, shifts iridescent
-                 colors, and blooms subtly in real time with your voice
-                 and AAKI's voice.
-  Arc:           Radial amber ring around the orb = active countdown timer.
-  (Custom visual transitions for listening/speaking/connecting/muted
-   are coming next—hover the orb to see its exact live state tooltip.)
+  Engine:        Real-time HiDPI dark liquid-chrome oil-slick shader
+                 (aaki/orb_shader.py) — smooth physics-based lerping
+                 between all 7 states, ~30 FPS, zero extra deps.
+  Audio-reactive: Stretches, deepens ridges, accelerates flow, and
+                 shifts iridescent bands live with your/AAKI's voice.
+
+  - Idle:        Calm flowing obsidian droplet, full oil-slick rim
+  - Connecting:  Cool silver-cyan/violet gathering swirl
+  - Listening:   Alert expansion, electric cyan/cobalt, voice-reactive
+  - Thinking:    Tight swirling ripples, focused amber/gold + violet
+  - Speaking:    Peak fluid flex & vivid chromatic oil-slick boost
+  - Muted:       Frozen gunmetal sphere, 0% color, silver lens slash
+  - Error:       Fractured obsidian, crimson/amber veins, broken arc
+  - Timer Arc:   Radial amber ring around orb when a timer is active
 
 
 4. EVERYTHING AAKI CAN DO (33 TOOLS)

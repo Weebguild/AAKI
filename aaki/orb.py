@@ -11,7 +11,7 @@ from PySide6.QtGui import QAction, QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
 from aaki.config import CONFIG_PATH, MEMORY_PATH, ROUTINES_PATH, load_state, save_state
-from aaki.orb_shader import LiquidOrbShader
+from aaki.orb_shader import STATE_PRESETS, LiquidOrbShader, OrbParams, lerp_params
 
 
 class OrbWidget(QWidget):
@@ -54,7 +54,9 @@ class OrbWidget(QWidget):
         self._active_opacity = float(orb_cfg.get("active_opacity", 1.0))
         self._dpr = max(1.0, float(QApplication.primaryScreen().devicePixelRatio() if QApplication.primaryScreen() else 1.0))
         self._shader = LiquidOrbShader(size=int(round(self._canvas * self._dpr)))
+        self._params = OrbParams(**STATE_PRESETS["idle"].__dict__)
         self._t = 0.0
+        self._t_wall = 0.0
 
         self._state = "idle"
         hk = cfg.get("hotkeys", {}) or {}
@@ -123,11 +125,19 @@ class OrbWidget(QWidget):
         self.setToolTip(f"AAKI — {label} done!")
 
     def _tick(self) -> None:
+        dt = 0.033
+        self._t_wall += dt
+        target = STATE_PRESETS.get(self._state, STATE_PRESETS["idle"])
+        # Snap quickly into error so issues catch your eye immediately; lerp smoothly otherwise
+        lerp_rate = 0.34 if self._state == "error" else 0.14
+        self._params = lerp_params(self._params, target, lerp_rate)
+
         # Fast attack, silky liquid decay for organic audio reactivity
         rate = 0.55 if self._level > self._smooth_level else 0.18
         self._smooth_level += (self._level - self._smooth_level) * rate
-        speed = (0.036 if self._state == "idle" else 0.052) + 0.075 * self._smooth_level
-        self._t += speed
+
+        flow = self._params.speed + 0.075 * self._smooth_level * (1.0 - self._params.muted_mix)
+        self._t += flow
         self.update()
 
     def paintEvent(self, event: Any) -> None:
@@ -135,8 +145,13 @@ class OrbWidget(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
-        # Real-time HiDPI procedural soap-bubble iridescent orb
-        frame = self._shader.render_rgba(self._t, level=self._smooth_level)
+        # Real-time HiDPI liquid-chrome state engine
+        frame = self._shader.render_rgba(
+            self._t,
+            level=self._smooth_level,
+            params=self._params,
+            t_wall=self._t_wall,
+        )
         h, w, _ = frame.shape
         qimg = QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888)
         qimg.setDevicePixelRatio(self._dpr)
