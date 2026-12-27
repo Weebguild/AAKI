@@ -51,7 +51,7 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 | **Muted** | Frozen matte gunmetal sphere, 0% color, diagonal brushed-silver lens slash |
 | **Error** | Fractured obsidian plates, pulsing crimson/amber molten veins, broken orbiting arc |
 | **Vision Mode** | Separate magnetic-lens eye shader (`aaki/vision_shader.py`): dark void pupil, bending laminar flow lines, RGB chromatic aberration shockwaves |
-| **Timer Mode** | Precomputed 2×-supersampled LUT fisheye glass-lens countdown (`aaki/timer_shader.py`, ~1.5 ms/frame): curved digits, RGB refraction, physical spring reactions (+time expands cyan, -time compresses amber, pause freezes glass, final-5s pulse) & golden bloom at `0` |
+| **Timer Mode** | Scratch-built 5-band refractive crystal-sphere countdown (`aaki/timer_shader.py`): giant digit refracts & folds into concentric cobalt/cyan/yellow/red prism halos, physical spring reactions (+time cyan expand, -time amber compress, pause freeze, final-5s pulse) & golden bloom at `0` |
 
 - **Hover the orb** for the live state tooltip.
 
