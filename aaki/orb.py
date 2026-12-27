@@ -380,10 +380,10 @@ class OrbWidget(QWidget):
         if abs(self._timer_mix - tm_target) < 0.004:
             self._timer_mix = tm_target
 
-        # Heavy zero-G ferrofluid show / hide curve (no rubber bounce — pure internal liquid wave!)
+        # Fast tactile ferrofluid show / hide curve (all snap/POW lives inside shader!)
         if self._vis_dir == 1:
             self._vis_elapsed += dt
-            dur = 1.08
+            dur = 0.74
             u = min(1.0, self._vis_elapsed / dur)
             self._vis = 1.0
             self.move(self._base_pos)
@@ -395,7 +395,7 @@ class OrbWidget(QWidget):
                 self.setWindowOpacity(1.0)
         elif self._vis_dir == -1:
             self._vis_elapsed += dt
-            dur = 1.08
+            dur = 0.78
             u = min(1.0, self._vis_elapsed / dur)
             self._vis = 1.0
             self.setWindowOpacity(1.0)
@@ -422,24 +422,44 @@ class OrbWidget(QWidget):
         )
         if self._vis_dir in (1, -1) or previewing_dissolve:
             if previewing_dissolve:
-                # Smooth hypnotic ferrofluid cycle during preview
                 u = (time.monotonic() - self._preview_start) / max(1.0, self._preview_dur)
-                cyc = (u * 2.5) % 1.0
-                imp = 0.0
+                cyc = (u * 3.0) % 1.0
                 if self._preview_state == "appear":
-                    prog = max(0.0, 0.96 * (1.0 - (cyc / 0.72) ** 1.65)) if cyc < 0.72 else 0.0
-                    imp = max(0.0, (1.0 - (cyc - 0.72) / 0.28) ** 1.4) if cyc >= 0.72 else 0.0
+                    # Vibrate -> SNAP whip-in -> POW liquid-tension recoil!
+                    if cyc < 0.22:
+                        prog, vb, pr = 0.90, cyc / 0.22, 0.0
+                    elif cyc < 0.46:
+                        q = (cyc - 0.22) / 0.24
+                        prog, vb, pr = max(0.0, 0.90 * (1.0 - (q ** 2.8))), (1.0 - q) * 0.7, 0.0
+                    else:
+                        q = (cyc - 0.46) / 0.54
+                        prog, vb, pr = 0.0, 0.0, math.exp(-q * 3.4) * (1.0 - q * 0.25)
                 else:
-                    prog = min(0.98, max(0.0, (cyc / 0.82) if cyc < 0.82 else (1.0 - cyc) / 0.18))
-                frame = self._dissolve_shader.render_rgba(self._t_wall, progress=prog, impact=imp)
+                    # Vibrate -> SNAP rupture -> recoil glide & dissolve!
+                    if cyc < 0.24:
+                        prog, vb, pr = 0.0, cyc / 0.24, 0.0
+                    elif cyc < 0.88:
+                        q = (cyc - 0.24) / 0.64
+                        prog = min(0.98, q)
+                        vb = max(0.0, (1.0 - q * 3.5)) * 0.65
+                        pr = math.exp(-q * 4.2)
+                    else:
+                        prog, vb, pr = 0.0, 0.0, 0.0
+                frame = self._dissolve_shader.render_rgba(self._t_wall, progress=prog, vibe=vb, pow_recoil=pr)
             elif self._vis_dir == 1:
-                # Appear: heavy mercury lobes glide in, bridge magnetically & fold into one orb
-                u = min(1.0, self._vis_elapsed / 1.08)
-                prog = max(0.0, 0.96 * (1.0 - (u / 0.72) ** 1.65)) if u < 0.72 else 0.0
-                imp = max(0.0, (1.0 - (u - 0.66) / 0.34) ** 1.4) if u >= 0.66 else 0.0
-                f_meta = self._dissolve_shader.render_rgba(self._t_wall, progress=prog, impact=imp)
-                if u > 0.76:
-                    mix = (u - 0.76) / 0.24
+                # Appear (0.74s): vibrate -> SNAP whip-in -> POW liquid-tension slosh into live orb
+                u = min(1.0, self._vis_elapsed / 0.74)
+                if u < 0.22:
+                    prog, vb, pr = 0.90, u / 0.22, 0.0
+                elif u < 0.46:
+                    q = (u - 0.22) / 0.24
+                    prog, vb, pr = max(0.0, 0.90 * (1.0 - (q ** 2.8))), (1.0 - q) * 0.7, 0.0
+                else:
+                    q = (u - 0.46) / 0.54
+                    prog, vb, pr = 0.0, 0.0, math.exp(-q * 3.4) * (1.0 - q * 0.25)
+                f_meta = self._dissolve_shader.render_rgba(self._t_wall, progress=prog, vibe=vb, pow_recoil=pr)
+                if u > 0.82:
+                    mix = (u - 0.82) / 0.18
                     mix = mix * mix * (3.0 - 2.0 * mix)
                     f_orb = self._shader.render_rgba(
                         self._t, level=self._smooth_level, params=self._params, t_wall=self._t_wall
@@ -448,11 +468,18 @@ class OrbWidget(QWidget):
                 else:
                     frame = f_meta
             else:
-                # Disappear: slow muscular magnetic peel into obsidian ferrofluid lobes
-                u = min(1.0, self._vis_elapsed / 1.08)
-                f_meta = self._dissolve_shader.render_rgba(self._t_wall, progress=u, impact=0.0)
-                if u < 0.18:
-                    mix = u / 0.18
+                # Disappear (0.78s): vibrate -> SNAP rupture -> recoil glide & ink dissolve
+                u = min(1.0, self._vis_elapsed / 0.78)
+                if u < 0.24:
+                    prog, vb, pr = 0.0, u / 0.24, 0.0
+                else:
+                    q = (u - 0.24) / 0.76
+                    prog = min(1.0, q)
+                    vb = max(0.0, (1.0 - q * 3.5)) * 0.65
+                    pr = math.exp(-q * 4.2)
+                f_meta = self._dissolve_shader.render_rgba(self._t_wall, progress=prog, vibe=vb, pow_recoil=pr)
+                if u < 0.10:
+                    mix = u / 0.10
                     mix = mix * mix * (3.0 - 2.0 * mix)
                     f_orb = self._shader.render_rgba(
                         self._t, level=self._smooth_level, params=self._params, t_wall=self._t_wall
