@@ -5,7 +5,7 @@ A minimal, real-time floating orb voice assistant for Windows, powered by the **
 - **One lightweight Python process** — no Node/Vite, no heavy server stack, no HUD popups
 - **True real-time voice** — bidirectional Gemini Live WebSocket audio with continuous multi-turn conversation
 - **Offline `"AAKI"` wake word** — energy-gated Vosk grammar listener (<1% idle CPU, 1-click toggle)
-- **42 built-in tools** — apps, windows, volume, brightness, media, live web search, screen vision + live Vision Mode, files, clipboard, full fisheye glass timer controls, persistent reminders, notes, memory, custom routines, read/draft Gmail, auto-hide/pin controls, and self-diagnostics
+- **51 built-in tools** — apps, window snapping, system care (toggles, RAM hogs, Downloads organizer, sleep), dev workspace (`open_project`, `git_status`), YouTube search, clipboard paste, live web search, screen vision + live Vision Mode, files, fisheye glass timers (full control), persistent reminders, notes, memory, custom routines, read/draft Gmail, auto-hide/pin controls, and self-diagnostics
 
 ---
 
@@ -57,12 +57,14 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 
 ---
 
-## What AAKI Can Do (42 Tools)
+## What AAKI Can Do (51 Tools)
 
-### Apps & Windows
-- **Open apps & sites:** *"Open Chrome / VS Code / Spotify / Calculator"*, *"Open YouTube"*
-- **Close / switch:** *"Close Spotify"*, *"Switch to Chrome"*, *"Minimize everything"*
-- **Lock PC:** *"Lock my PC"* *(asks confirmation first)*
+### Apps, Windows & System Care
+- **Open apps & sites:** *"Open Chrome / VS Code / Spotify / Calculator"*, *"Open YouTube"*, *"Search YouTube for..."*
+- **Close / switch / snap:** *"Close Spotify"*, *"Switch to Chrome"*, *"Put Chrome on the left"*, *"Minimize everything"*
+- **System care:** *"Open Night Light / Bluetooth / Wi-Fi / DND"*, *"What's eating my RAM?"*, *"Organize my Downloads"* *(previews first)*
+- **Dev workspace:** *"Open AAKI in VS Code"*, *"Check git status in AAKI"*
+- **Power:** *"Lock my PC"*, *"Put my PC to sleep"* *(asks confirmation first)*
 
 ### Sound, Display & Media
 - **Volume:** *"Volume up"*, *"Volume down"*, *"Mute"*, *"Volume 40"*

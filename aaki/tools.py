@@ -7,6 +7,7 @@ import html
 import io
 import os
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -665,6 +666,84 @@ class ToolExecutor:
                 "description": "Exit Vision Mode and morph smoothly back to the normal liquid-chrome orb. Call when the user says 'stop watching my screen', 'exit vision mode', 'leave vision mode', or 'back to normal mode'.",
                 "parameters": {"type": "OBJECT", "properties": {}},
             },
+            {
+                "name": "paste_text",
+                "description": "Copy text to the clipboard and paste it into the currently focused window via Ctrl+V.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {"text": {"type": "STRING"}},
+                    "required": ["text"],
+                },
+            },
+            {
+                "name": "search_youtube",
+                "description": "Open YouTube directly to a search query.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {"query": {"type": "STRING"}},
+                    "required": ["query"],
+                },
+            },
+            {
+                "name": "snap_window",
+                "description": "Snap an open window to left, right, maximize, minimize, or center on the primary monitor.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "title": {"type": "STRING"},
+                        "position": {"type": "STRING", "description": "One of: left, right, maximize, minimize, center"},
+                    },
+                    "required": ["title", "position"],
+                },
+            },
+            {
+                "name": "open_project",
+                "description": "Open a local project/repo folder in VS Code by name (e.g. AAKI, portfolio) or path.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {"name": {"type": "STRING"}},
+                    "required": ["name"],
+                },
+            },
+            {
+                "name": "git_status",
+                "description": "Get branch, changed files, and last commit of a local git repo.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {"name": {"type": "STRING"}},
+                    "required": ["name"],
+                },
+            },
+            {
+                "name": "open_system_toggle",
+                "description": "Open a Windows quick-settings page: bluetooth, wifi, night_light, dnd, battery, display, sound, or power.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {"setting": {"type": "STRING"}},
+                    "required": ["setting"],
+                },
+            },
+            {
+                "name": "top_processes",
+                "description": "List the top 5 running processes by RAM or CPU usage.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {"by": {"type": "STRING", "description": "ram or cpu"}},
+                },
+            },
+            {
+                "name": "organize_downloads",
+                "description": "Sort files in Downloads into category subfolders. Use dry_run=true first to preview before moving.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {"dry_run": {"type": "BOOLEAN"}},
+                },
+            },
+            {
+                "name": "sleep_pc",
+                "description": "Put the Windows PC to sleep. Only call after the user confirms.",
+                "parameters": {"type": "OBJECT", "properties": {}},
+            },
         ]
 
     def execute(self, name: str, args: dict[str, Any] | None) -> dict[str, Any]:
@@ -1106,3 +1185,202 @@ class ToolExecutor:
         if self.on_vision_change:
             self.on_vision_change(False)
         return {"ok": True, "vision_mode": False, "note": "Exited Vision Mode; back to normal orb."}
+
+    def _find_window_hwnd(self, title: str) -> tuple[int, str]:
+        needle = title.strip().lower()
+        user32 = ctypes.windll.user32
+        matched_hwnd = 0
+        matched_title = ""
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        def enum_cb(hwnd: int, lparam: int) -> bool:
+            nonlocal matched_hwnd, matched_title
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length <= 0:
+                return True
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            if needle in buf.value.lower():
+                matched_hwnd = hwnd
+                matched_title = buf.value
+                return False
+            return True
+
+        user32.EnumWindows(enum_cb, 0)
+        return matched_hwnd, matched_title
+
+    def _resolve_project(self, name: str) -> Path:
+        raw = name.strip()
+        p = Path(os.path.expandvars(raw)).expanduser()
+        if p.exists():
+            return p
+        scratch = Path.home() / ".gemini" / "antigravity" / "scratch"
+        for base in (scratch, Path.home(), Path.home() / "Desktop", Path.home() / "Documents"):
+            if not base.exists():
+                continue
+            cand = base / raw
+            if cand.exists():
+                return cand
+            for child in base.iterdir():
+                if child.is_dir() and raw.lower() in child.name.lower():
+                    return child
+        return scratch / raw
+
+    def _tool_paste_text(self, text: str) -> dict[str, Any]:
+        pyperclip.copy(text)
+        time.sleep(0.08)
+        user32 = ctypes.windll.user32
+        vk_ctrl, vk_v = 0x11, 0x56
+        user32.keybd_event(vk_ctrl, 0, 0, 0)
+        user32.keybd_event(vk_v, 0, 0, 0)
+        user32.keybd_event(vk_v, 0, _KEYEVENTF_KEYUP, 0)
+        user32.keybd_event(vk_ctrl, 0, _KEYEVENTF_KEYUP, 0)
+        return {"ok": True, "pasted_chars": len(text)}
+
+    def _tool_search_youtube(self, query: str) -> dict[str, Any]:
+        from urllib.parse import quote_plus
+
+        url = f"https://www.youtube.com/results?search_query={quote_plus(query.strip())}"
+        webbrowser.open(url)
+        return {"ok": True, "url": url}
+
+    def _tool_snap_window(self, title: str, position: str) -> dict[str, Any]:
+        hwnd, full_title = self._find_window_hwnd(title)
+        if not hwnd:
+            return {"ok": False, "error": f"No visible window matching: {title}"}
+        user32 = ctypes.windll.user32
+        pos = position.strip().lower()
+        if pos == "maximize":
+            user32.ShowWindow(hwnd, 3)  # SW_MAXIMIZE
+        elif pos == "minimize":
+            user32.ShowWindow(hwnd, 6)  # SW_MINIMIZE
+        else:
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            sw = user32.GetSystemMetrics(0)
+            sh = user32.GetSystemMetrics(1) - 48  # leave taskbar room
+            if pos == "left":
+                user32.MoveWindow(hwnd, 0, 0, sw // 2, sh, True)
+            elif pos == "right":
+                user32.MoveWindow(hwnd, sw // 2, 0, sw // 2, sh, True)
+            elif pos == "center":
+                w, h = int(sw * 0.72), int(sh * 0.78)
+                user32.MoveWindow(hwnd, (sw - w) // 2, (sh - h) // 2, w, h, True)
+            else:
+                return {"ok": False, "error": f"Unknown position: {position}"}
+            user32.SetForegroundWindow(hwnd)
+        return {"ok": True, "window": full_title, "position": pos}
+
+    def _tool_open_project(self, name: str) -> dict[str, Any]:
+        path = self._resolve_project(name)
+        if not path.exists():
+            return {"ok": False, "error": f"Project not found: {name}"}
+        subprocess.Popen(
+            ["cmd", "/c", "code", str(path)],
+            shell=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return {"ok": True, "opened": str(path)}
+
+    def _tool_git_status(self, name: str) -> dict[str, Any]:
+        path = self._resolve_project(name)
+        if not path.exists():
+            return {"ok": False, "error": f"Repo not found: {name}"}
+        branch = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True, text=True, timeout=5,
+        ).stdout.strip()
+        status = subprocess.run(
+            ["git", "-C", str(path), "status", "-s"],
+            capture_output=True, text=True, timeout=5,
+        ).stdout.strip().splitlines()
+        last_commit = subprocess.run(
+            ["git", "-C", str(path), "log", "-1", "--oneline"],
+            capture_output=True, text=True, timeout=5,
+        ).stdout.strip()
+        return {
+            "ok": True,
+            "repo": str(path),
+            "branch": branch,
+            "changed_count": len(status),
+            "changed": status[:10],
+            "last_commit": last_commit,
+        }
+
+    def _tool_open_system_toggle(self, setting: str) -> dict[str, Any]:
+        pages = {
+            "bluetooth": "ms-settings:bluetooth",
+            "wifi": "ms-settings:network-wifi",
+            "night_light": "ms-settings:nightlight",
+            "night light": "ms-settings:nightlight",
+            "dnd": "ms-settings:quiethours",
+            "do not disturb": "ms-settings:quiethours",
+            "battery": "ms-settings:batterysaver",
+            "display": "ms-settings:display",
+            "sound": "ms-settings:sound",
+            "power": "ms-settings:powersleep",
+        }
+        key = setting.strip().lower()
+        uri = pages.get(key)
+        if not uri:
+            return {"ok": False, "error": f"Unknown setting: {setting}"}
+        os.startfile(uri)
+        return {"ok": True, "opened": key}
+
+    def _tool_top_processes(self, by: str = "ram") -> dict[str, Any]:
+        mode = (by or "ram").strip().lower()
+        procs: list[dict[str, Any]] = []
+        for proc in psutil.process_iter(["name", "memory_info", "cpu_percent"]):
+            try:
+                info = proc.info
+                mem_mb = (info["memory_info"].rss / (1024 * 1024)) if info.get("memory_info") else 0.0
+                procs.append(
+                    {
+                        "name": info.get("name", ""),
+                        "ram_mb": round(mem_mb),
+                        "cpu_percent": round(info.get("cpu_percent") or 0.0, 1),
+                    }
+                )
+            except Exception:
+                continue
+        key = "cpu_percent" if mode == "cpu" else "ram_mb"
+        procs.sort(key=lambda x: x[key], reverse=True)
+        return {"ok": True, "by": mode, "top": procs[:5]}
+
+    def _tool_organize_downloads(self, dry_run: bool = True) -> dict[str, Any]:
+        dl = Path.home() / "Downloads"
+        if not dl.exists():
+            return {"ok": False, "error": "Downloads folder not found."}
+        cats = {
+            "Images": {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp"},
+            "Documents": {".pdf", ".docx", ".doc", ".txt", ".md", ".xlsx", ".pptx", ".csv"},
+            "Videos": {".mp4", ".mkv", ".mov", ".webm", ".avi"},
+            "Audio": {".mp3", ".wav", ".flac", ".m4a", ".ogg"},
+            "Archives": {".zip", ".rar", ".7z", ".tar", ".gz"},
+            "Installers": {".exe", ".msi", ".msix", ".apk"},
+            "Code": {".py", ".js", ".ts", ".json", ".yaml", ".yml", ".html", ".css"},
+        }
+        plan: dict[str, int] = {}
+        moved = 0
+        for item in dl.iterdir():
+            if not item.is_file():
+                continue
+            ext = item.suffix.lower()
+            target_cat = next((c for c, exts in cats.items() if ext in exts), None)
+            if not target_cat:
+                continue
+            plan[target_cat] = plan.get(target_cat, 0) + 1
+            if not dry_run:
+                dest_dir = dl / target_cat
+                dest_dir.mkdir(exist_ok=True)
+                dest = dest_dir / item.name
+                if not dest.exists():
+                    shutil.move(str(item), str(dest))
+                    moved += 1
+        return {"ok": True, "dry_run": dry_run, "counts": plan, "moved": moved}
+
+    def _tool_sleep_pc(self) -> dict[str, Any]:
+        subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"])
+        return {"ok": True, "sleeping": True}

@@ -63,7 +63,7 @@
                  amber compress, pause freeze, final-5s pulse) & audio alert
 
 
-4. EVERYTHING AAKI CAN DO (42 TOOLS)
+4. EVERYTHING AAKI CAN DO (51 TOOLS)
 ------------------------------------
 
 [APPS & WINDOWS]
@@ -72,7 +72,11 @@
   - Close apps:      "Close Spotify" (asks before unsaved work)
   - Switch window:   "Switch to Chrome"
   - Show desktop:    "Minimize everything"
-  - Lock PC:         "Lock my PC" (asks confirmation first)
+  - Lock / Sleep PC: "Lock my PC" / "Put my PC to sleep" (asks first)
+  - Window snapping: "Put Chrome on the left and VS Code on the right"
+  - System toggles:  "Open Bluetooth / Wi-Fi / Night Light / DND / Battery"
+  - RAM / CPU hogs:  "What's eating my RAM?" / "Top CPU apps"
+  - Tidy Downloads:  "Organize my Downloads" (previews first!)
 
 [SOUND, DISPLAY & MEDIA]
   - Volume:          "Volume up" / "Volume down" / "Mute" / "Volume 40"
@@ -106,7 +110,9 @@
   - Search files:    "Find files named resume in Downloads"
   - Read local file: "Read and summarize C:\path\to\file.md"
   - Clipboard read:  "Explain what I just copied" / "Rewrite my clipboard"
-  - Clipboard write: "Copy that to my clipboard"
+  - Clipboard write: "Copy that to my clipboard" / "Paste that here"
+  - YouTube search:  "Search YouTube for..."
+  - Dev workspace:   "Open my AAKI project in VS Code" / "Git status in AAKI"
 
 [MEMORY, NOTES, TIMERS & REMINDERS]
   - Remember:        "Remember that I prefer dark mode" (saved in memory.json)
