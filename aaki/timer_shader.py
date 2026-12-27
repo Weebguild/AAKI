@@ -40,12 +40,13 @@ def _load_font(px: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 
 # 5-band spectral weights (deep blue -> cyan -> green/white -> amber/yellow -> red)
 # Produces photographic continuous chromatic dispersion instead of harsh 3-color RGB splits.
+# Soft organic mineral-glass spectrum (refined, calm, never dull or neon-harsh)
 _SPECTRAL_BANDS: list[tuple[float, tuple[float, float, float]]] = [
-    (-1.00, (0.00, 0.10, 1.00)),   # electric cobalt blue (innermost)
-    (-0.48, (0.00, 0.86, 1.00)),   # vivid cyan
-    (0.00, (0.42, 0.96, 0.82)),    # crisp aqua-white transition
-    (0.48, (1.00, 0.84, 0.00)),    # molten golden yellow
-    (1.00, (1.00, 0.10, 0.00)),    # fiery red-orange (outermost)
+    (-1.00, (0.14, 0.28, 0.78)),   # twilight indigo-blue (innermost)
+    (-0.48, (0.20, 0.68, 0.84)),   # sea-glass cerulean
+    (0.00, (0.64, 0.84, 0.82)),    # soft pearl-aqua
+    (0.48, (0.90, 0.74, 0.44)),    # warm champagne
+    (1.00, (0.86, 0.36, 0.24)),    # muted coral-terracotta (outermost)
 ]
 
 
@@ -207,7 +208,7 @@ class TimerLensShader:
         tick_pulse = math.exp(-tick_age * 4.8) if tick_age < 1.2 else 0.0
         tick_wave_r = 0.30 + min(0.80, tick_age * 1.15)
         tick_wave = (
-            np.exp(-0.5 * ((self._rn - tick_wave_r) / 0.065) ** 2.0) * tick_pulse * 0.85
+            np.exp(-0.5 * ((self._rn - tick_wave_r) / 0.072) ** 2.0) * tick_pulse * 0.48
             if tick_pulse > 0.02
             else 0.0
         )
@@ -247,20 +248,20 @@ class TimerLensShader:
         ring_mod = (0.42 + 0.58 * orbit2) * (0.58 + 0.42 * np.clip(self._sample(glow, c_px, c_py) * 2.0, 0.0, 1.0))
         rgb += self._ring_rgb_base * ring_mod[..., None] * (0.92 + 0.48 * tick_pulse)
 
-        # Expanding prismatic tick shockwave ring on every second change
+        # Soft organic tick shockwave tint
         if isinstance(tick_wave, np.ndarray):
-            rgb[..., 0] += tick_wave * 0.48
-            rgb[..., 1] += tick_wave * 0.88
-            rgb[..., 2] += tick_wave * 1.15
+            rgb[..., 0] += tick_wave * 0.46
+            rgb[..., 1] += tick_wave * 0.72
+            rgb[..., 2] += tick_wave * 0.84
 
-        # Push spectral saturation on the glass halo BEFORE compositing the crisp white digit!
+        # Balanced organic saturation (alive & chromatic without neon harshness)
         luma = (0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2])[..., None]
-        rgb = np.clip(luma + (rgb - luma) * 1.72, 0.0, 1.0)
-        rgb = np.power(rgb, 1.16)
+        rgb = np.clip(luma + (rgb - luma) * 1.18, 0.0, 1.0)
+        rgb = np.power(rgb, 1.12)
 
-        # Crisp white core right in the center of the digit (high legibility!)
+        # Crisp warm-white core right in the center of the digit (gentle on eyes)
         core_white = self._sample(sharp, c_px + shift_x, c_py)
-        rgb = np.clip(rgb + (core_white ** 1.15)[..., None] * (0.95 + 0.15 * tick_pulse), 0.0, 1.0)
+        rgb = np.clip(rgb + (core_white ** 1.15)[..., None] * (0.90 + 0.12 * tick_pulse), 0.0, 1.0)
 
         # Urgency pulse in final 5 seconds
         urgency = 0.0
