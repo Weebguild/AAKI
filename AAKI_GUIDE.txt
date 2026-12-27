@@ -29,10 +29,11 @@
 
 3. ORB DESIGN & STATES
 ----------------------
-  Idle look:     Real-time procedural liquid-glass iridescent orb
-                 (aaki/orb_shader.py) — organically morphing pearlescent
-                 droplet with thin-film chromatic rim dispersion & wet
-                 specular highlights. ~30 FPS, zero extra dependencies.
+  Idle look:     Real-time HiDPI dark liquid-chrome oil-slick orb
+                 (aaki/orb_shader.py) — deep obsidian basins sculpted by
+                 flowing ridges, vivid thin-film iridescence (magenta,
+                 violet, cyan, gold, emerald), and mirror-sharp chrome
+                 highlights. ~30 FPS, zero extra dependencies.
   Audio-reactive: Stretches, ripples, accelerates, shifts iridescent
                  colors, and blooms subtly in real time with your voice
                  and AAKI's voice.

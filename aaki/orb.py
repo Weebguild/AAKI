@@ -49,10 +49,11 @@ class OrbWidget(QWidget):
 
         orb_cfg = cfg.get("orb", {}) or {}
         self._base_size = int(orb_cfg.get("size", 88))
-        self._canvas = self._base_size + 60  # generous room for soft float shadow & aura
-        self._idle_opacity = float(orb_cfg.get("idle_opacity", 0.94))
+        self._canvas = self._base_size + 44
+        self._idle_opacity = float(orb_cfg.get("idle_opacity", 1.0))
         self._active_opacity = float(orb_cfg.get("active_opacity", 1.0))
-        self._shader = LiquidOrbShader(size=self._canvas)
+        self._dpr = max(1.0, float(QApplication.primaryScreen().devicePixelRatio() if QApplication.primaryScreen() else 1.0))
+        self._shader = LiquidOrbShader(size=int(round(self._canvas * self._dpr)))
         self._t = 0.0
 
         self._state = "idle"
@@ -134,10 +135,11 @@ class OrbWidget(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
-        # Real-time procedural liquid-glass iridescent orb
+        # Real-time HiDPI procedural soap-bubble iridescent orb
         frame = self._shader.render_rgba(self._t, level=self._smooth_level)
         h, w, _ = frame.shape
         qimg = QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888)
+        qimg.setDevicePixelRatio(self._dpr)
         p.drawImage(0, 0, qimg)
 
         cx = self.width() / 2.0

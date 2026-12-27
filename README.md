@@ -38,7 +38,7 @@ A minimal, real-time floating orb voice assistant for Windows, powered by the **
 
 ### Orb Design
 
-AAKI renders a **real-time procedural liquid-glass iridescent orb** (`aaki/orb_shader.py`) in pure NumPy—an organically morphing pearlescent droplet with thin-film chromatic dispersion, dark refracted rim pockets, and crisp wet specular highlights.
+AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_shader.py`) in pure NumPy—deep obsidian basins sculpted by flowing liquid ridges, electric thin-film iridescence (magenta, violet, cyan, gold, emerald), and mirror-sharp chrome highlights.
 - **Audio-reactive:** expands, flexes, ripples, accelerates, shifts iridescent bands, and blooms subtly in sync with your voice and AAKI's voice.
 - **Hover the orb** to see the current live state tooltip (`Idle`, `Connecting`, `Listening`, `Speaking`, `Muted`, `Error`).
 - **Amber radial ring** appears around the orb when a countdown timer is active.
