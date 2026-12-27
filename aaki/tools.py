@@ -703,7 +703,7 @@ class ToolExecutor:
 
     def _tool_go_to_sleep(self) -> dict[str, Any]:
         if self.on_sleep_request:
-            threading.Timer(1.2, self.on_sleep_request).start()
+            self.on_sleep_request()
         return {"ok": True, "note": "Returning to idle after finishing reply."}
 
     def _tool_web_search(self, query: str, max_results: int = 5) -> dict[str, Any]:
@@ -896,15 +896,11 @@ class ToolExecutor:
     def _tool_allow_auto_hide(self) -> dict[str, Any]:
         if self.on_pin_change:
             self.on_pin_change(False)
-
-        def _vanish() -> None:
-            if self.on_sleep_request:
-                self.on_sleep_request()
-            if self.on_hide_now:
-                self.on_hide_now()
-
-        threading.Timer(0.95, _vanish).start()
-        return {"ok": True, "pinned": False, "note": "Dissolving into background immediately after brief reply."}
+        if self.on_hide_now:
+            self.on_hide_now()
+        elif self.on_sleep_request:
+            self.on_sleep_request()
+        return {"ok": True, "pinned": False, "note": "Will dissolve immediately after finishing reply."}
 
     def _tool_enter_vision_mode(self) -> dict[str, Any]:
         if self.on_vision_change:

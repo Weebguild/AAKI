@@ -54,6 +54,10 @@ class GeminiLiveEngine:
         self._on_vision_change = on_vision_change
         self._vision_mode = False
         self._vision_pulse_timer: threading.Timer | None = None
+        self._pending_sleep = False
+        self._pending_hide = False
+        self._pending_since = 0.0
+        self._pending_turn_done = False
 
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
@@ -73,11 +77,22 @@ class GeminiLiveEngine:
             timers=self._timers,
             reminders=self._reminders,
             on_screen_request=self.send_screen,
-            on_sleep_request=self.stop_session,
+            on_sleep_request=self._request_sleep,
             on_pin_change=self._on_pin_change,
-            on_hide_now=self._on_hide_now,
+            on_hide_now=self._request_hide,
             on_vision_change=self.set_vision_mode,
         )
+
+    def _request_sleep(self) -> None:
+        self._pending_sleep = True
+        self._pending_turn_done = False
+        self._pending_since = time.monotonic()
+
+    def _request_hide(self) -> None:
+        self._pending_sleep = True
+        self._pending_hide = True
+        self._pending_turn_done = False
+        self._pending_since = time.monotonic()
 
     @property
     def active(self) -> bool:
@@ -113,6 +128,9 @@ class GeminiLiveEngine:
             return
         self._active = False
         self._vision_mode = False
+        self._pending_sleep = False
+        self._pending_hide = False
+        self._pending_turn_done = False
         if self._vision_pulse_timer:
             self._vision_pulse_timer.cancel()
             self._vision_pulse_timer = None
@@ -371,6 +389,8 @@ class GeminiLiveEngine:
                                             self._out_q.put(inline.data)
                                 if getattr(sc, "turn_complete", False):
                                     self._last_activity = time.monotonic()
+                                    if self._pending_sleep:
+                                        self._pending_turn_done = True
                                     if self._out_q.empty():
                                         self._on_state("muted" if self._muted else "listening", "Listening")
 
@@ -393,15 +413,39 @@ class GeminiLiveEngine:
                                 await session.send_tool_response(function_responses=responses)
 
                 async def idle_watchdog() -> None:
-                    if idle_timeout_s <= 0:
-                        await self._stop_event.wait()
-                        return
                     while self._active and not (self._stop_event and self._stop_event.is_set()):
-                        await asyncio.sleep(1.0)
-                        if self._speaking or not self._out_q.empty():
-                            self._last_activity = time.monotonic()
+                        await asyncio.sleep(0.2)
+                        now = time.monotonic()
+
+                        # Wait for AAKI to finish speaking its goodbye before sleeping/hiding!
+                        if self._pending_sleep:
+                            audio_drained = (
+                                self._pending_turn_done
+                                and not self._speaking
+                                and self._out_q.empty()
+                                and now >= self._speak_end_at
+                            )
+                            timed_out = (now - self._pending_since) >= 12.0
+                            if audio_drained or timed_out:
+                                should_hide = self._pending_hide
+                                self._pending_sleep = False
+                                self._pending_hide = False
+                                self._pending_turn_done = False
+                                self._active = False
+                                if self._stop_event:
+                                    self._stop_event.set()
+                                self._on_state("idle", "Idle")
+                                if should_hide and self._on_hide_now:
+                                    self._on_hide_now()
+                                break
                             continue
-                        if time.monotonic() - self._last_activity >= idle_timeout_s:
+
+                        if idle_timeout_s <= 0:
+                            continue
+                        if self._speaking or not self._out_q.empty():
+                            self._last_activity = now
+                            continue
+                        if now - self._last_activity >= idle_timeout_s:
                             log.info("Idle timeout (%.0fs) reached; returning to idle.", idle_timeout_s)
                             self._active = False
                             if self._stop_event:
