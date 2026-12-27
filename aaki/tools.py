@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import ctypes
+import html
 import io
 import os
+import re
 import subprocess
 import threading
 import time
 import webbrowser
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable
 
 import httpx
@@ -27,6 +30,7 @@ from aaki.config import (
     load_routines,
     save_memory,
 )
+from aaki.reminders import ReminderManager
 
 # Common Windows app aliases -> launch target
 _APP_ALIASES: dict[str, str] = {
@@ -150,10 +154,12 @@ class ToolExecutor:
     def __init__(
         self,
         timers: TimerManager,
+        reminders: ReminderManager | None = None,
         on_screen_request: Callable[[], None] | None = None,
         on_sleep_request: Callable[[], None] | None = None,
     ) -> None:
         self.timers = timers
+        self.reminders = reminders
         self.on_screen_request = on_screen_request
         self.on_sleep_request = on_sleep_request
 
@@ -303,6 +309,120 @@ class ToolExecutor:
                 "name": "go_to_sleep",
                 "description": "End the active live voice session and return AAKI to idle mode (listening for the wake word or hotkey again). Call when the user says goodbye, stop listening, or go to sleep.",
                 "parameters": {"type": "OBJECT", "properties": {}},
+            },
+            {
+                "name": "web_search",
+                "description": "Search the live web using DuckDuckGo for news, facts, docs, prices, sports scores, or troubleshooting.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "query": {"type": "STRING"},
+                        "max_results": {"type": "INTEGER"},
+                    },
+                    "required": ["query"],
+                },
+            },
+            {
+                "name": "fetch_url",
+                "description": "Fetch a webpage URL and return its readable plain text (truncated).",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {"url": {"type": "STRING"}},
+                    "required": ["url"],
+                },
+            },
+            {
+                "name": "set_brightness",
+                "description": "Set laptop screen brightness (0 to 100).",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {"level": {"type": "INTEGER"}},
+                    "required": ["level"],
+                },
+            },
+            {
+                "name": "close_app",
+                "description": "Close a running Windows app by process name (e.g. spotify, notepad, chrome). Ask the user for brief confirmation before closing unsaved work.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {"app_name": {"type": "STRING"}},
+                    "required": ["app_name"],
+                },
+            },
+            {
+                "name": "minimize_all",
+                "description": "Toggle show desktop (minimize all open windows).",
+                "parameters": {"type": "OBJECT", "properties": {}},
+            },
+            {
+                "name": "switch_window",
+                "description": "Bring an open window matching the given title fragment to the foreground.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {"title": {"type": "STRING"}},
+                    "required": ["title"],
+                },
+            },
+            {
+                "name": "take_screenshot",
+                "description": "Save a PNG screenshot of the primary screen to Pictures/AAKI.",
+                "parameters": {"type": "OBJECT", "properties": {}},
+            },
+            {
+                "name": "open_folder",
+                "description": "Open a common folder (downloads, documents, desktop, pictures, home, aaki) or an explicit folder path in File Explorer.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {"folder": {"type": "STRING"}},
+                    "required": ["folder"],
+                },
+            },
+            {
+                "name": "search_files",
+                "description": "Search for files by partial name inside Downloads, Documents, Desktop, or an explicit folder.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "query": {"type": "STRING"},
+                        "folder": {"type": "STRING"},
+                    },
+                    "required": ["query"],
+                },
+            },
+            {
+                "name": "read_local_file",
+                "description": "Read a local text/code/markdown file (first ~4000 chars) so you can summarize or explain it.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {"path": {"type": "STRING"}},
+                    "required": ["path"],
+                },
+            },
+            {
+                "name": "set_reminder",
+                "description": "Save a persistent reminder for a specific local date/time (ISO format like '2026-12-27T23:00'). Survives restarts.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "text": {"type": "STRING"},
+                        "due_iso": {"type": "STRING"},
+                    },
+                    "required": ["text", "due_iso"],
+                },
+            },
+            {
+                "name": "list_reminders",
+                "description": "List all upcoming saved reminders.",
+                "parameters": {"type": "OBJECT", "properties": {}},
+            },
+            {
+                "name": "delete_reminder",
+                "description": "Delete a saved reminder by id or matching text.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {"query": {"type": "STRING"}},
+                    "required": ["query"],
+                },
             },
         ]
 
@@ -521,3 +641,176 @@ class ToolExecutor:
         if self.on_sleep_request:
             threading.Timer(1.2, self.on_sleep_request).start()
         return {"ok": True, "note": "Returning to idle after finishing reply."}
+
+    def _tool_web_search(self, query: str, max_results: int = 5) -> dict[str, Any]:
+        from ddgs import DDGS
+
+        limit = max(1, min(8, int(max_results)))
+        with DDGS() as ddgs:
+            hits = list(ddgs.text(query.strip(), max_results=limit))
+        results = [
+            {
+                "title": h.get("title", ""),
+                "url": h.get("href", ""),
+                "snippet": h.get("body", "")[:320],
+            }
+            for h in hits
+        ]
+        return {"ok": True, "query": query, "results": results}
+
+    def _tool_fetch_url(self, url: str) -> dict[str, Any]:
+        target = url.strip()
+        if not target.startswith(("http://", "https://")):
+            target = "https://" + target
+        with httpx.Client(timeout=8.0, follow_redirects=True) as client:
+            resp = client.get(target, headers={"User-Agent": "Mozilla/5.0 AAKI/0.2"})
+            resp.raise_for_status()
+            raw = resp.text
+        cleaned = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", raw)
+        cleaned = re.sub(r"(?s)<[^>]+>", " ", cleaned)
+        cleaned = html.unescape(re.sub(r"\s+", " ", cleaned)).strip()
+        return {"ok": True, "url": target, "text": cleaned[:4000]}
+
+    def _tool_set_brightness(self, level: int) -> dict[str, Any]:
+        import screen_brightness_control as sbc
+
+        lvl = max(0, min(100, int(level)))
+        sbc.set_brightness(lvl)
+        return {"ok": True, "brightness": lvl}
+
+    def _tool_close_app(self, app_name: str) -> dict[str, Any]:
+        target = app_name.strip().lower()
+        killed = 0
+        for proc in psutil.process_iter(["name"]):
+            pname = (proc.info.get("name") or "").lower()
+            if target and (target in pname):
+                try:
+                    proc.terminate()
+                    killed += 1
+                except Exception:
+                    pass
+        return {"ok": killed > 0, "app": app_name, "closed_count": killed}
+
+    def _tool_minimize_all(self) -> dict[str, Any]:
+        user32 = ctypes.windll.user32
+        vk_lwin = 0x5B
+        vk_d = 0x44
+        user32.keybd_event(vk_lwin, 0, 0, 0)
+        user32.keybd_event(vk_d, 0, 0, 0)
+        user32.keybd_event(vk_d, 0, _KEYEVENTF_KEYUP, 0)
+        user32.keybd_event(vk_lwin, 0, _KEYEVENTF_KEYUP, 0)
+        return {"ok": True, "action": "minimize_all"}
+
+    def _tool_switch_window(self, title: str) -> dict[str, Any]:
+        needle = title.strip().lower()
+        user32 = ctypes.windll.user32
+        matched_hwnd = 0
+        matched_title = ""
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        def enum_cb(hwnd: int, lparam: int) -> bool:
+            nonlocal matched_hwnd, matched_title
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length <= 0:
+                return True
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            if needle in buf.value.lower():
+                matched_hwnd = hwnd
+                matched_title = buf.value
+                return False
+            return True
+
+        user32.EnumWindows(enum_cb, 0)
+        if not matched_hwnd:
+            return {"ok": False, "error": f"No visible window matching: {title}"}
+        user32.ShowWindow(matched_hwnd, 9)  # SW_RESTORE
+        user32.SetForegroundWindow(matched_hwnd)
+        return {"ok": True, "window": matched_title}
+
+    def _tool_take_screenshot(self) -> dict[str, Any]:
+        out_dir = Path.home() / "Pictures" / "AAKI"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        fname = f"screenshot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
+        out_path = out_dir / fname
+        with mss.mss() as sct:
+            raw = sct.grab(sct.monitors[1])
+            img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
+        img.save(out_path, format="PNG")
+        return {"ok": True, "path": str(out_path)}
+
+    def _resolve_folder(self, folder: str) -> Path:
+        home = Path.home()
+        aliases = {
+            "downloads": home / "Downloads",
+            "documents": home / "Documents",
+            "desktop": home / "Desktop",
+            "pictures": home / "Pictures",
+            "home": home,
+            "aaki": ROOT_DIR,
+            "scratch": home / ".gemini" / "antigravity" / "scratch",
+        }
+        key = folder.strip().lower()
+        return aliases.get(key, Path(os.path.expandvars(folder.strip())).expanduser())
+
+    def _tool_open_folder(self, folder: str) -> dict[str, Any]:
+        path = self._resolve_folder(folder)
+        if not path.exists():
+            return {"ok": False, "error": f"Folder not found: {path}"}
+        os.startfile(str(path))
+        return {"ok": True, "path": str(path)}
+
+    def _tool_search_files(self, query: str, folder: str = "downloads") -> dict[str, Any]:
+        base = self._resolve_folder(folder)
+        if not base.exists():
+            return {"ok": False, "error": f"Folder not found: {base}"}
+        needle = query.strip().lower()
+        matches: list[dict[str, Any]] = []
+        for root, _, files in os.walk(base):
+            for fname in files:
+                if needle in fname.lower():
+                    p = Path(root) / fname
+                    try:
+                        stat = p.stat()
+                        matches.append(
+                            {
+                                "name": fname,
+                                "path": str(p),
+                                "modified": datetime.fromtimestamp(stat.st_mtime).strftime(
+                                    "%Y-%m-%d %H:%M"
+                                ),
+                            }
+                        )
+                    except Exception:
+                        matches.append({"name": fname, "path": str(p)})
+                if len(matches) >= 12:
+                    break
+            if len(matches) >= 12:
+                break
+        return {"ok": True, "folder": str(base), "matches": matches}
+
+    def _tool_read_local_file(self, path: str) -> dict[str, Any]:
+        p = Path(os.path.expandvars(path.strip())).expanduser()
+        if not p.exists() or not p.is_file():
+            return {"ok": False, "error": f"File not found: {p}"}
+        text = p.read_text(encoding="utf-8", errors="replace")
+        return {"ok": True, "path": str(p), "text": text[:4000]}
+
+    def _tool_set_reminder(self, text: str, due_iso: str) -> dict[str, Any]:
+        if not self.reminders:
+            return {"ok": False, "error": "Reminder manager unavailable."}
+        item = self.reminders.add(text, due_iso)
+        return {"ok": True, "reminder": item}
+
+    def _tool_list_reminders(self) -> dict[str, Any]:
+        if not self.reminders:
+            return {"ok": True, "reminders": []}
+        return {"ok": True, "reminders": self.reminders.list_all()}
+
+    def _tool_delete_reminder(self, query: str) -> dict[str, Any]:
+        if not self.reminders:
+            return {"ok": False, "error": "Reminder manager unavailable."}
+        removed = self.reminders.delete(query)
+        return {"ok": True, "removed": removed}

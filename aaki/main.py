@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 from aaki.config import ROOT_DIR, load_config
 from aaki.hotkeys import GlobalHotkeyListener
 from aaki.orb import OrbWidget
+from aaki.reminders import ReminderManager
 from aaki.tools import TimerManager
 from aaki.voice_live import GeminiLiveEngine
 from aaki.wakeword import WakeWordListener
@@ -38,6 +39,8 @@ def main() -> int:
             orb_ref[0].timer_finished.emit(label)
 
     timers = TimerManager(on_done=on_timer_done)
+    reminders = ReminderManager(on_due=lambda text: on_timer_done(f"Reminder: {text}"))
+    reminders.start()
 
     def on_state(state: str, note: str) -> None:
         if orb_ref:
@@ -47,13 +50,19 @@ def main() -> int:
         if orb_ref:
             orb_ref[0].level_changed.emit(level)
 
-    engine = GeminiLiveEngine(on_state=on_state, on_level=on_level, timers=timers)
+    engine = GeminiLiveEngine(
+        on_state=on_state,
+        on_level=on_level,
+        timers=timers,
+        reminders=reminders,
+    )
 
     hk_cfg = cfg.get("hotkeys", {}) or {}
     toggle_key = str(hk_cfg.get("toggle_voice", "alt+space"))
     screen_key = str(hk_cfg.get("voice_with_screen", "alt+shift+space"))
 
     def quit_app() -> None:
+        reminders.stop()
         wake.stop()
         hotkeys.stop()
         engine.stop_session()

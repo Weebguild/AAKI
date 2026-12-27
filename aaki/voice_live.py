@@ -15,6 +15,7 @@ from google import genai
 from google.genai import types
 
 from aaki.config import build_system_instruction, get_api_key, load_config
+from aaki.reminders import ReminderManager
 from aaki.tools import TimerManager, ToolExecutor, capture_screen_jpeg
 
 log = logging.getLogger("aaki.live")
@@ -39,10 +40,12 @@ class GeminiLiveEngine:
         on_state: Callable[[str, str], None],
         on_level: Callable[[float], None],
         timers: TimerManager,
+        reminders: ReminderManager | None = None,
     ) -> None:
         self._on_state = on_state
         self._on_level = on_level
         self._timers = timers
+        self._reminders = reminders
 
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
@@ -58,6 +61,7 @@ class GeminiLiveEngine:
         self._last_activity = time.monotonic()
         self._tools = ToolExecutor(
             timers=self._timers,
+            reminders=self._reminders,
             on_screen_request=self.send_screen,
             on_sleep_request=self.stop_session,
         )
