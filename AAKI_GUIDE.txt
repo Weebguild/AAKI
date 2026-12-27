@@ -52,7 +52,8 @@
   - Thinking:    Tight swirling ripples, focused amber/gold + violet
   - Speaking:    Peak fluid flex & vivid chromatic oil-slick boost
   - Muted:       Frozen gunmetal sphere, 0% color, silver lens slash
-  - Error:       Fractured obsidian, crimson/amber veins, broken arc
+  - Error:       Symmetrical crimson/amber/gold solar-torus caustic
+                 with concentric loops & electric-cyan core spark
   - Vision Mode: Separate magnetic-lens shader (aaki/vision_shader.py)
                  with dark void pupil, laminar flow lines, and RGB
                  chromatic aberration shockwaves when watching screen

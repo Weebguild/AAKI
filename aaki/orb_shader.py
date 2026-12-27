@@ -134,13 +134,8 @@ class LiquidOrbShader:
             + 0.008 * np.cos(6.0 * th - t * 0.82 + 0.6)
             + 0.015 * lvl_e * np.sin(7.0 * th - t * 2.2)
         )
-        # Sharp unstable tremor exclusively in error state
-        tremor = (
-            p.error_mix
-            * (0.016 + 0.018 * err_pulse)
-            * (np.sin(13.0 * th + tw * 8.0) * 0.6 + np.cos(19.0 * th - tw * 11.0) * 0.4)
-        )
-        radius = (0.88 * p.scale + breath) + wobble * wobble_amp + tremor
+        # Smooth spherical boundary in error state (no jagged tremor — sacred solar torus!)
+        radius = (0.88 * p.scale + breath) + wobble * wobble_amp * (1.0 - p.error_mix * 0.85)
         sdf = r - radius
 
         # Razor-sharp anti-aliased edge (~1.6px)
@@ -285,35 +280,57 @@ class LiquidOrbShader:
 
             rgb = (1.0 - p.muted_mix) * rgb + p.muted_mix * gunmetal
 
-        # --- DISTINCT STATE 2: ERROR (fractured obsidian + crimson molten veins + broken arc) ---
+        # --- DISTINCT STATE 2: ERROR (symmetrical solar-torus caustic + cyan core spark) ---
         if p.error_mix > 0.005:
-            # Sharp crystalline fracture lines across dark obsidian plates
-            f1 = np.abs(np.sin(4.2 * wx + 2.8 * wy + 0.4))
-            f2 = np.abs(np.cos(5.4 * wy - 3.9 * wx - 0.7 + 0.9 * f1))
-            f3 = np.abs(np.sin(7.0 * (x * 0.8 - y * 0.6) + 1.2 * f2))
-            crack = np.clip(
-                np.power(np.maximum(0.0, 1.0 - f1 * 2.4), 2.6)
-                + np.power(np.maximum(0.0, 1.0 - f2 * 2.6), 2.8) * 0.85
-                + np.power(np.maximum(0.0, 1.0 - f3 * 3.0), 3.0) * 0.55,
-                0.0,
-                1.0,
+            # 4-way mirrored symmetry creates the exact sacred-geometry hourglass torus
+            ax = np.abs(x) / np.maximum(radius, 0.25)
+            ay = np.abs(y) / np.maximum(radius, 0.25)
+            rn_e = np.clip(r / np.maximum(radius, 0.25), 0.0, 1.0)
+            phase = tw * 0.95
+
+            # Nested glowing hyperbolic / butterfly caustic arcs curving from top/bottom poles
+            # Family 1: sweeping V-funnel ribbons pinching tightly at the exact center
+            v_arg = (ax * 2.2 - ay * 0.62 * (1.0 + 0.35 * rn_e)) * 3.8 + np.sin(rn_e * 7.0 - phase) * 0.55
+            rib1 = np.power(np.maximum(0.0, np.cos(v_arg * math.pi * 0.5)), 12.0)
+
+            # Family 2: concentric curved butterfly loops (dipole field lines)
+            dipole = (ax * ax - ay * ay) / np.maximum(rn_e * rn_e + 0.04, 0.04)
+            loop_arg = rn_e * 8.8 - 1.55 * dipole - phase * 1.15
+            rib2 = np.power(np.maximum(0.0, np.cos(loop_arg * math.pi)), 14.0) * np.clip(rn_e * 1.8, 0.0, 1.0)
+
+            # Family 3: soft swirling golden-olive lateral plasma lobes filling left & right sides
+            side_mask = np.clip((ax - 0.18) / 0.55, 0.0, 1.0) * np.exp(-((rn_e - 0.70) / 0.24) ** 2.0)
+            side_wave = 0.5 + 0.5 * np.sin(rn_e * 16.0 - phase * 1.4 + np.cos(ay * 8.0) * 1.8)
+            side_lobe = side_mask * (0.42 + 0.58 * side_wave) * 0.78
+
+            # Family 4: thick blazing molten-gold/amber outer torus rim
+            rim_gold = np.exp(-(((rn_e - 0.925) / 0.042) ** 2.0)) * (0.95 + 0.32 * err_pulse)
+            rim_red = np.exp(-(((rn_e - 0.968) / 0.028) ** 2.0)) * 0.85
+
+            # Deep crimson/black central cavity
+            deep_crimson = np.array([0.32, 0.015, 0.01], dtype=np.float32)
+            fiery_red = np.array([0.98, 0.16, 0.02], dtype=np.float32)
+            molten_amber = np.array([1.0, 0.58, 0.06], dtype=np.float32)
+            solar_gold = np.array([1.0, 0.90, 0.16], dtype=np.float32)
+            core_cyan = np.array([0.16, 0.86, 1.0], dtype=np.float32)
+
+            # Color gradient: deep crimson inside -> fiery red -> amber -> blazing gold outside
+            g_mix = np.clip((rn_e - 0.25) / 0.65, 0.0, 1.0)
+            pulse_gain = 0.86 + 0.42 * err_pulse
+            err_rgb = (
+                deep_crimson * np.exp(-((rn_e / 0.58) ** 2.0))[..., None]
+                + fiery_red * (rib2 * 0.65 + (1.0 - g_mix) * rib1 * 0.95)[..., None] * pulse_gain
+                + molten_amber * (rib1 * g_mix * 1.05 + side_lobe * 0.85 + rim_red * 0.85)[..., None] * pulse_gain
+                + solar_gold * (rim_gold * 1.15 + side_lobe * 0.48 + rib1 * np.power(rn_e, 1.6) * 0.65)[..., None] * pulse_gain
             )
-            plate = np.array([0.02, 0.015, 0.018], dtype=np.float32)
-            # Matte specular glints on fractured obsidian shards
-            shard_spec = spec(-0.50, -0.56, 0.66, 150.0, 0.72)[..., None] * np.array([1.0, 0.55, 0.45], dtype=np.float32)
-            ember_gain = 0.58 + 0.95 * err_pulse
-            crimson = np.array([1.0, 0.14, 0.08], dtype=np.float32)
-            hot_amber = np.array([1.0, 0.56, 0.12], dtype=np.float32)
-            vein_col = (1.0 - np.power(crack, 2.0))[..., None] * crimson + np.power(crack, 2.0)[..., None] * hot_amber
-            err_rim = np.power(1.0 - ndotv, 3.0) * (0.65 + 0.55 * err_pulse)
-            err_rgb = np.clip(
-                plate
-                + vein_col * crack[..., None] * ember_gain
-                + crimson * err_rim[..., None] * 0.75
-                + shard_spec,
-                0.0,
-                1.0,
-            )
+
+            # Tiny piercing electric-cyan diamond spark right at the exact center
+            c_dist = (ax + ay) / 0.072  # Manhattan distance -> crisp diamond!
+            cyan_spark = np.exp(-(c_dist * c_dist)) * (0.95 + 0.35 * err_pulse)
+            err_rgb += cyan_spark[..., None] * core_cyan * 1.25
+
+            # Clip smoothly inside the circular orb
+            err_rgb = np.clip(err_rgb, 0.0, 1.0)
             rgb = (1.0 - p.error_mix) * rgb + p.error_mix * err_rgb
 
         # --- Final alpha + grounded floating shadow ---
@@ -330,22 +347,7 @@ class LiquidOrbShader:
             0.0,
         )
 
-        # Broken orbiting crimson warning arc outside the orb in error state (clean crisp radius)
-        if p.error_mix > 0.05:
-            arc_r = 0.88 * p.scale + 0.14
-            arc_band = np.exp(-(((r - arc_r) / 0.016) ** 2.0))
-            rot_th = th + tw * 0.7
-            broken_mask = np.clip((np.sin(3.0 * rot_th) - 0.18) * 6.0, 0.0, 1.0)
-            arc_a = arc_band * broken_mask * p.error_mix * (0.48 + 0.48 * err_pulse)
-            arc_col = np.array([1.0, 0.18, 0.10], dtype=np.float32)
-            comb_a = np.clip(out_a + arc_a * (1.0 - out_a), 0.0, 1.0)
-            out_rgb = np.where(
-                comb_a[..., None] > 1e-4,
-                (out_rgb * out_a[..., None] + arc_col * arc_a[..., None] * (1.0 - out_a[..., None]))
-                / np.maximum(comb_a[..., None], 1e-4),
-                0.0,
-            )
-            out_a = comb_a
+        # Remove broken outer arc (the solar torus itself is the unmistakable error signature!)
 
         out = np.empty((self.size, self.size, 4), dtype=np.uint8)
         out[..., 0] = (np.clip(out_rgb[..., 0], 0.0, 1.0) * 255.0).astype(np.uint8)
