@@ -30,6 +30,7 @@ from aaki.config import (
     load_routines,
     save_memory,
 )
+from aaki import gmail_tool
 from aaki.reminders import ReminderManager
 
 # Common Windows app aliases -> launch target
@@ -424,6 +425,42 @@ class ToolExecutor:
                     "required": ["query"],
                 },
             },
+            {
+                "name": "check_inbox",
+                "description": "Check the user's Gmail inbox for recent or unread emails (read-only).",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "limit": {"type": "INTEGER"},
+                        "unread_only": {"type": "BOOLEAN"},
+                    },
+                },
+            },
+            {
+                "name": "search_emails",
+                "description": "Search Gmail inbox by sender or subject.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "query": {"type": "STRING"},
+                        "limit": {"type": "INTEGER"},
+                    },
+                    "required": ["query"],
+                },
+            },
+            {
+                "name": "draft_email",
+                "description": "Save a draft email in Gmail Drafts (never sends automatically).",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "to": {"type": "STRING"},
+                        "subject": {"type": "STRING"},
+                        "body": {"type": "STRING"},
+                    },
+                    "required": ["to", "subject", "body"],
+                },
+            },
         ]
 
     def execute(self, name: str, args: dict[str, Any] | None) -> dict[str, Any]:
@@ -623,6 +660,7 @@ class ToolExecutor:
         return {
             "ok": True,
             "api_key_configured": bool(get_api_key()),
+            "gmail_configured": gmail_tool.is_configured(),
             "model": cfg.get("model", "gemini-live-1"),
             "voice": cfg.get("voice", "Charon"),
             "echo_guard": bool(audio_cfg.get("echo_guard", True)),
@@ -814,3 +852,12 @@ class ToolExecutor:
             return {"ok": False, "error": "Reminder manager unavailable."}
         removed = self.reminders.delete(query)
         return {"ok": True, "removed": removed}
+
+    def _tool_check_inbox(self, limit: int = 5, unread_only: bool = True) -> dict[str, Any]:
+        return gmail_tool.check_inbox(limit=limit, unread_only=unread_only)
+
+    def _tool_search_emails(self, query: str, limit: int = 5) -> dict[str, Any]:
+        return gmail_tool.search_emails(query=query, limit=limit)
+
+    def _tool_draft_email(self, to: str, subject: str, body: str) -> dict[str, Any]:
+        return gmail_tool.draft_email(to=to, subject=subject, body=body)
