@@ -224,28 +224,58 @@ class TimerLensShader:
                 u = 1.0 - (sub / 0.20)
                 shift_x = -(u * u * 0.22)
 
-        # Dynamic orbiting caustic shimmer across the fold-back halo & prism rings
+        # Dynamic per-digit zoom-in spring (starts recessed in core, zooms into lens focus!)
+        if paused:
+            digit_zoom = 1.0
+        else:
+            # Smooth elastic zoom-in across the first 0.55s of each second, plus gentle swell before exit
+            if tick_age < 0.55:
+                u = tick_age / 0.55
+                # Ease-out back overshoot (0.76 -> 1.05 -> 1.00)
+                c1 = 1.70158
+                c3 = c1 + 1.0
+                eased = 1.0 + c3 * ((u - 1.0) ** 3) + c1 * ((u - 1.0) ** 2)
+                digit_zoom = 0.76 + 0.24 * eased
+            else:
+                # Subtle organic breathing zoom forward as the second counts down
+                digit_zoom = 1.0 + 0.045 * max(0.0, sub - 0.50)
+
+        inv_z = 1.0 / max(0.55, digit_zoom)
+
+        # Organic molten-glass light-bending displacement (smooth flowing lens refraction!)
         motion = 0.0 if paused else t_wall
         orbit = 0.55 + 0.45 * np.sin(2.0 * self._th - motion * 1.85)
         orbit2 = 0.62 + 0.38 * np.cos(3.0 * self._th + motion * 1.35)
-        dyn_gain = (0.58 if paused else (1.0 + 0.32 * tick_pulse + 0.18 * min(1.0, float(level))))
-        swirl_x = 0.018 * math.sin(motion * 2.1) if not paused else 0.0
-        swirl_y = 0.014 * math.cos(motion * 1.7) if not paused else 0.0
+        dyn_gain = 0.58 if paused else (1.0 + 0.32 * tick_pulse + 0.18 * min(1.0, float(level)))
+        rn = self._rn
+        bend_env = np.power(rn, 1.35) * (0.022 + 0.028 * tick_pulse) if not paused else 0.0
+        bend_x = bend_env * np.sin(3.4 * rn * np.cos(self._th) + motion * 1.9 + 1.8 * np.sin(self._th * 2.0))
+        bend_y = bend_env * np.cos(3.2 * rn * np.sin(self._th) - motion * 1.6 + 1.6 * np.cos(self._th * 2.0))
+        swirl_x = (0.024 * math.sin(motion * 2.0) if not paused else 0.0) + bend_x
+        swirl_y = (0.020 * math.cos(motion * 1.6) if not paused else 0.0) + bend_y
 
-        # Accumulate 5-band spectral refraction from BOTH the primary digit & outer glass fold-back!
+        # Accumulate 5-band spectral refraction from BOTH the zooming digit & bending glass fold-back!
         rgb = np.zeros((self.size, self.size, 3), dtype=np.float32)
         fw = self._fold_weight * (0.72 + 0.52 * orbit)
 
         for (px, py, col), (fx, fy, _) in zip(self._primary_maps, self._fold_maps):
-            s_val = self._sample(sharp, px + shift_x, py)
-            g_val = self._sample(glow, px + shift_x, py)
-            f_val = self._sample(glow, fx + shift_x * 0.5 + swirl_x, fy + swirl_y) * fw * (1.22 + 0.45 * tick_pulse)
-            intensity = (s_val * 0.24 + g_val * 0.22 + f_val * 0.64) * dyn_gain
+            # Apply zoom-in + organic lens bend around texture center (0.5, 0.5)
+            zpx = 0.5 + (px + shift_x - 0.5) * inv_z + bend_x * 0.65
+            zpy = 0.5 + (py - 0.5) * inv_z + bend_y * 0.65
+            s_val = self._sample(sharp, zpx, zpy)
+            g_val = self._sample(glow, zpx, zpy)
+            # Fold-back halo expands outward slightly more as the digit zooms toward the glass wall!
+            fold_z = 0.5 + (fx + shift_x * 0.5 - 0.5) * (0.94 + 0.14 * (inv_z - 1.0)) + swirl_x
+            fold_zy = 0.5 + (fy - 0.5) * (0.94 + 0.14 * (inv_z - 1.0)) + swirl_y
+            f_val = self._sample(glow, fold_z, fold_zy) * fw * (1.24 + 0.48 * tick_pulse)
+            intensity = (s_val * 0.24 + g_val * 0.22 + f_val * 0.66) * dyn_gain
             rgb += intensity[..., None] * col
 
         # Add concentric crystal prism rim ring with live rotating shimmer
         c_px, c_py, _ = self._primary_maps[2]
-        ring_mod = (0.42 + 0.58 * orbit2) * (0.58 + 0.42 * np.clip(self._sample(glow, c_px, c_py) * 2.0, 0.0, 1.0))
+        zcx = 0.5 + (c_px + shift_x - 0.5) * inv_z + bend_x * 0.45
+        zcy = 0.5 + (c_py - 0.5) * inv_z + bend_y * 0.45
+        ring_mod = (0.42 + 0.58 * orbit2) * (0.58 + 0.42 * np.clip(self._sample(glow, zcx, zcy) * 2.0, 0.0, 1.0))
         rgb += self._ring_rgb_base * ring_mod[..., None] * (0.92 + 0.48 * tick_pulse)
 
         # Soft organic tick shockwave tint
@@ -259,8 +289,8 @@ class TimerLensShader:
         rgb = np.clip(luma + (rgb - luma) * 1.18, 0.0, 1.0)
         rgb = np.power(rgb, 1.12)
 
-        # Crisp warm-white core right in the center of the digit (gentle on eyes)
-        core_white = self._sample(sharp, c_px + shift_x, c_py)
+        # Crisp warm-white core right in the center of the zooming digit
+        core_white = self._sample(sharp, zcx, zcy)
         rgb = np.clip(rgb + (core_white ** 1.15)[..., None] * (0.90 + 0.12 * tick_pulse), 0.0, 1.0)
 
         # Urgency pulse in final 5 seconds
