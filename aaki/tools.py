@@ -25,6 +25,7 @@ from aaki.config import (
     NOTES_PATH,
     ROOT_DIR,
     get_api_key,
+    get_api_keys,
     load_config,
     load_memory,
     load_routines,
@@ -139,6 +140,14 @@ class TimerManager:
 
     def progress(self) -> float | None:
         """Return remaining fraction (0.0..1.0) or None if no timer is running."""
+        info = self.remaining()
+        if not info:
+            return None
+        rem, total = info
+        return max(0.0, min(1.0, rem / total))
+
+    def remaining(self) -> tuple[float, float] | None:
+        """Return (remaining_seconds, total_seconds) or None if no timer is running."""
         with self._lock:
             if not self._end:
                 return None
@@ -146,7 +155,7 @@ class TimerManager:
             rem = self._end - time.monotonic()
             if rem <= 0 or total <= 0:
                 return None
-            return max(0.0, min(1.0, rem / total))
+            return (rem, total)
 
 
 class ToolExecutor:
@@ -686,6 +695,7 @@ class ToolExecutor:
         return {
             "ok": True,
             "api_key_configured": bool(get_api_key()),
+            "api_keys_count": len(get_api_keys()),
             "gmail_configured": gmail_tool.is_configured(),
             "model": cfg.get("model", "gemini-live-1"),
             "voice": cfg.get("voice", "Charon"),

@@ -53,7 +53,9 @@
   - Vision Mode: Separate magnetic-lens shader (aaki/vision_shader.py)
                  with dark void pupil, laminar flow lines, and RGB
                  chromatic aberration shockwaves when watching screen
-  - Timer Arc:   Radial amber ring around orb when a timer is active
+  - Timer Mode:  Separate fisheye chromatic glass-lens countdown shader
+                 (aaki/timer_shader.py) — bold scrolling digits with
+                 real spherical refraction, RGB fringes & golden bloom
 
 
 4. EVERYTHING AAKI CAN DO (37 TOOLS)
@@ -105,7 +107,8 @@
   - Remember:        "Remember that I prefer dark mode" (saved in memory.json)
   - Forget:          "Forget what I said about..."
   - Quick notes:     "Note: pick up groceries" (appended to notes.md)
-  - Countdown timer: "Set a 5-minute timer" (amber radial ring on orb)
+  - Countdown timer: "Set a 5-minute timer" (fisheye chromatic glass
+                     countdown carousel with golden bloom at 0)
   - Reminders:       "Remind me at 9 PM to call Mom" (saved in reminders.json;
                      survives restarts!)
   - List / delete:   "What reminders do I have?" / "Delete the Mom reminder"
@@ -147,7 +150,9 @@
   memory.json    -> Facts AAKI remembers about you (never uploaded to GitHub).
   reminders.json -> Persistent scheduled reminders (git-ignored).
   notes.md       -> Quick notes captured by voice (git-ignored).
-  .env           -> Your GEMINI_API_KEY + optional Gmail App Password (git-ignored).
+  .env           -> GEMINI_API_KEY + optional fallback keys (GEMINI_API_KEYS
+                    or GEMINI_API_KEY_2, _3...) + optional Gmail App Password.
+                    Auto-rotates keys on quota errors (git-ignored).
   aaki.log       -> Diagnostics and wake-word detection log (git-ignored).
   AAKI_GUIDE.txt -> This local reference file (git-ignored).
 

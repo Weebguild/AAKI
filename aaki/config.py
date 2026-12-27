@@ -25,9 +25,37 @@ def load_env() -> None:
         load_dotenv(ENV_PATH, override=False)
 
 
-def get_api_key() -> str:
+def get_api_keys() -> list[str]:
+    """Return all configured Gemini API keys in priority order (deduplicated).
+
+    Supports:
+      - GEMINI_API_KEY
+      - GEMINI_API_KEYS (comma-separated list)
+      - GEMINI_API_KEY_2, GEMINI_API_KEY_3, ...
+    """
     load_env()
-    return os.environ.get("GEMINI_API_KEY", "").strip()
+    keys: list[str] = []
+
+    def _add(raw: str) -> None:
+        k = raw.strip()
+        if k and k != "your-gemini-api-key-here" and k not in keys:
+            keys.append(k)
+
+    _add(os.environ.get("GEMINI_API_KEY", ""))
+    for item in os.environ.get("GEMINI_API_KEYS", "").split(","):
+        _add(item)
+    numbered = sorted(
+        (k for k in os.environ if k.startswith("GEMINI_API_KEY_") and k[15:].isdigit()),
+        key=lambda k: int(k[15:]),
+    )
+    for env_name in numbered:
+        _add(os.environ.get(env_name, ""))
+    return keys
+
+
+def get_api_key() -> str:
+    keys = get_api_keys()
+    return keys[0] if keys else ""
 
 
 def load_config() -> dict[str, Any]:

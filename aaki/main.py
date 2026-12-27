@@ -113,6 +113,7 @@ def main() -> int:
         is_wake_enabled=lambda: wake.enabled,
         on_toggle_vision=engine.set_vision_mode,
         get_timer_progress=timers.progress,
+        get_timer_remaining=timers.remaining,
         on_quit=quit_app,
     )
     orb_ref.append(orb)

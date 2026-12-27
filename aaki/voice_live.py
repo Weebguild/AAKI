@@ -14,7 +14,7 @@ import sounddevice as sd
 from google import genai
 from google.genai import types
 
-from aaki.config import build_system_instruction, get_api_key, load_config
+from aaki.config import build_system_instruction, get_api_keys, load_config
 from aaki.reminders import ReminderManager
 from aaki.tools import TimerManager, ToolExecutor, capture_screen_jpeg
 
@@ -58,6 +58,8 @@ class GeminiLiveEngine:
         self._pending_hide = False
         self._pending_since = 0.0
         self._pending_turn_done = False
+        self._key_cooldowns: dict[str, float] = {}
+        self._last_key_index = 0
 
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
@@ -86,12 +88,16 @@ class GeminiLiveEngine:
     def _request_sleep(self) -> None:
         self._pending_sleep = True
         self._pending_turn_done = False
+        self._key_cooldowns: dict[str, float] = {}
+        self._last_key_index = 0
         self._pending_since = time.monotonic()
 
     def _request_hide(self) -> None:
         self._pending_sleep = True
         self._pending_hide = True
         self._pending_turn_done = False
+        self._key_cooldowns: dict[str, float] = {}
+        self._last_key_index = 0
         self._pending_since = time.monotonic()
 
     @property
@@ -102,13 +108,30 @@ class GeminiLiveEngine:
     def muted(self) -> bool:
         return self._muted
 
+    def _ordered_available_keys(self) -> list[tuple[int, str]]:
+        keys = get_api_keys()
+        now = time.monotonic()
+        avail = [(i, k) for i, k in enumerate(keys) if now >= self._key_cooldowns.get(k, 0.0)]
+        # If every key is on cooldown, still try them in order (oldest cooldown first)
+        if not avail and keys:
+            avail = sorted(enumerate(keys), key=lambda ik: self._key_cooldowns.get(ik[1], 0.0))
+        return avail
+
+    @staticmethod
+    def _is_quota_error(exc: Exception) -> bool:
+        msg = str(exc).lower()
+        return any(
+            tok in msg
+            for tok in ("quota", "resource_exhausted", "429", "1011", "rate limit", "billing", "exceeded")
+        )
+
     def start_session(self, send_screen: bool = False) -> None:
         if self._active:
             if send_screen:
                 self.send_screen()
             return
-        api_key = get_api_key()
-        if not api_key or api_key == "your-gemini-api-key-here":
+        keys = get_api_keys()
+        if not keys:
             self._on_state("error", "Missing GEMINI_API_KEY in .env")
             return
         self._send_screen_on_start = send_screen
@@ -117,7 +140,6 @@ class GeminiLiveEngine:
         self._on_state("connecting", "Connecting to Gemini Live...")
         self._thread = threading.Thread(
             target=self._thread_main,
-            args=(api_key,),
             daemon=True,
             name="aaki-live",
         )
@@ -131,6 +153,8 @@ class GeminiLiveEngine:
         self._pending_sleep = False
         self._pending_hide = False
         self._pending_turn_done = False
+        self._key_cooldowns: dict[str, float] = {}
+        self._last_key_index = 0
         if self._vision_pulse_timer:
             self._vision_pulse_timer.cancel()
             self._vision_pulse_timer = None
@@ -194,16 +218,43 @@ class GeminiLiveEngine:
             except queue.Empty:
                 break
 
-    def _thread_main(self, api_key: str) -> None:
+    def _thread_main(self) -> None:
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         self._loop = loop
         self._stop_event = asyncio.Event()
         try:
-            loop.run_until_complete(self._run_session(api_key))
-        except Exception as exc:
-            log.exception("Gemini Live session error")
-            self._on_state("error", str(exc)[:120])
+            candidates = self._ordered_available_keys()
+            total = len(candidates)
+            last_exc: Exception | None = None
+            for attempt, (idx, api_key) in enumerate(candidates):
+                if not self._active or self._stop_event.is_set():
+                    break
+                self._last_key_index = idx + 1
+                try:
+                    if attempt > 0:
+                        log.info("Falling back to Gemini API key #%d (of %d)...", idx + 1, total)
+                        self._on_state("connecting", f"Switching to backup key #{idx + 1}...")
+                    loop.run_until_complete(self._run_session(api_key))
+                    last_exc = None
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    if self._is_quota_error(exc) and attempt + 1 < total:
+                        log.warning("Gemini API key #%d hit quota/limit; cooling down 5 min and trying next key.", idx + 1)
+                        self._key_cooldowns[api_key] = time.monotonic() + 300.0
+                        self._clear_playback()
+                        continue
+                    if self._is_quota_error(exc):
+                        self._key_cooldowns[api_key] = time.monotonic() + 300.0
+                    break
+            if last_exc is not None:
+                log.exception("Gemini Live session error", exc_info=last_exc)
+                if self._is_quota_error(last_exc):
+                    msg = f"All {total} Gemini key(s) hit quota limit" if total > 1 else "Gemini quota exceeded (add fallback keys in .env)"
+                    self._on_state("error", msg)
+                else:
+                    self._on_state("error", str(last_exc)[:120])
         finally:
             self._active = False
             self._session = None
@@ -431,6 +482,8 @@ class GeminiLiveEngine:
                                 self._pending_sleep = False
                                 self._pending_hide = False
                                 self._pending_turn_done = False
+        self._key_cooldowns: dict[str, float] = {}
+        self._last_key_index = 0
                                 self._active = False
                                 if self._stop_event:
                                     self._stop_event.set()

@@ -13,6 +13,7 @@ import numpy as np
 
 from aaki.config import CONFIG_PATH, MEMORY_PATH, ROUTINES_PATH, load_state, save_state
 from aaki.orb_shader import STATE_PRESETS, LiquidOrbShader, OrbParams, lerp_params
+from aaki.timer_shader import TimerLensShader
 from aaki.vision_shader import VisionLensShader
 
 
@@ -40,6 +41,7 @@ class OrbWidget(QWidget):
         is_wake_enabled: Callable[[], bool],
         on_toggle_vision: Callable[[bool], None],
         get_timer_progress: Callable[[], float | None],
+        get_timer_remaining: Callable[[], tuple[float, float] | None],
         on_quit: Callable[[], None],
     ) -> None:
         super().__init__()
@@ -52,6 +54,7 @@ class OrbWidget(QWidget):
         self._is_wake_enabled = is_wake_enabled
         self._on_toggle_vision = on_toggle_vision
         self._get_timer_progress = get_timer_progress
+        self._get_timer_remaining = get_timer_remaining
         self._on_quit = on_quit
 
         orb_cfg = cfg.get("orb", {}) or {}
@@ -65,11 +68,15 @@ class OrbWidget(QWidget):
         self._dpr = max(1.0, float(QApplication.primaryScreen().devicePixelRatio() if QApplication.primaryScreen() else 1.0))
         self._shader = LiquidOrbShader(size=int(round(self._canvas * self._dpr)))
         self._vision_shader = VisionLensShader(size=int(round(self._canvas * self._dpr)))
+        self._timer_shader = TimerLensShader(size=int(round(self._canvas * self._dpr)))
         self._params = OrbParams(**STATE_PRESETS["idle"].__dict__)
         self._t = 0.0
         self._t_wall = 0.0
         self._vision_active = False
         self._vision_mix = 0.0  # 0.0 = normal liquid-chrome orb, 1.0 = vision lens
+        self._timer_mix = 0.0   # 0.0 = normal orb, 1.0 = fisheye glass timer
+        self._timer_hold_until = 0.0
+        self._last_timer_total = 1.0
 
         # Smooth organic show/hide animation state
         self._vis = 1.0             # 0.0 (hidden) .. 1.0 (fully visible)
@@ -216,7 +223,14 @@ class OrbWidget(QWidget):
             self._vis_start_val = self._vis
 
     def _can_auto_hide(self) -> bool:
-        if not self._auto_hide or self._pinned or self._vision_active or self._vision_mix > 0.02:
+        if (
+            not self._auto_hide
+            or self._pinned
+            or self._vision_active
+            or self._vision_mix > 0.02
+            or self._timer_mix > 0.02
+            or time.monotonic() < self._timer_hold_until
+        ):
             return False
         if self._state != "idle":
             return False
@@ -264,6 +278,7 @@ class OrbWidget(QWidget):
 
     def _on_timer_done(self, label: str) -> None:
         self.appear()
+        self._timer_hold_until = time.monotonic() + 1.1
         self._idle_since = time.monotonic()
         QApplication.beep()
         self.setToolTip(f"AAKI — {label} done!")
@@ -287,6 +302,18 @@ class OrbWidget(QWidget):
         self._vision_mix += (v_target - self._vision_mix) * v_rate
         if abs(self._vision_mix - v_target) < 0.004:
             self._vision_mix = v_target
+
+        # Smooth organic morph into/out of fisheye glass Timer Mode
+        t_info = self._get_timer_remaining()
+        timer_on = t_info is not None or self._t_wall < 0.0 or time.monotonic() < self._timer_hold_until
+        if t_info is not None:
+            self._last_timer_total = t_info[1]
+            self.appear()
+        tm_target = 1.0 if timer_on else 0.0
+        tm_rate = 0.16 if timer_on else 0.12
+        self._timer_mix += (tm_target - self._timer_mix) * tm_rate
+        if abs(self._timer_mix - tm_target) < 0.004:
+            self._timer_mix = tm_target
 
         # Update organic show / hide animation curve
         if self._vis_dir == 1:
@@ -332,7 +359,25 @@ class OrbWidget(QWidget):
 
         # Real-time HiDPI liquid-chrome state engine (orb_shader untouched!)
         vm = self._vision_mix
-        if vm <= 0.005:
+        tm = self._timer_mix
+        if tm > 0.005:
+            t_info = self._get_timer_remaining()
+            rem_s, tot_s = t_info if t_info else (0.0, self._last_timer_total)
+            f_timer = self._timer_shader.render_rgba(
+                remaining_s=rem_s,
+                total_s=tot_s,
+                t_wall=self._t_wall,
+                level=self._smooth_level,
+            )
+            if tm >= 0.995:
+                frame = f_timer
+            else:
+                f_base = self._shader.render_rgba(
+                    self._t, level=self._smooth_level, params=self._params, t_wall=self._t_wall
+                ).astype(np.float32)
+                blend = tm * tm * (3.0 - 2.0 * tm)
+                frame = np.clip((1.0 - blend) * f_base + blend * f_timer.astype(np.float32), 0, 255).astype(np.uint8)
+        elif vm <= 0.005:
             frame = self._shader.render_rgba(
                 self._t,
                 level=self._smooth_level,
@@ -376,17 +421,6 @@ class OrbWidget(QWidget):
             p.restore()
         else:
             p.drawImage(0, 0, qimg)
-
-        # Radial countdown timer ring (when a timer is active)
-        progress = self._get_timer_progress()
-        if progress is not None:
-            ring_r = self._base_size / 2.0 + 12
-            rect = QRectF(cx - ring_r, cy - ring_r, ring_r * 2, ring_r * 2)
-            pen = QPen(QColor("#e0af68"), 2.5)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.setPen(pen)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawArc(rect, 90 * 16, -int(progress * 360 * 16))
 
         p.end()
 

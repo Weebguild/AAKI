@@ -15,7 +15,8 @@ A minimal, real-time floating orb voice assistant for Windows, powered by the **
    ```powershell
    uv sync
    ```
-2. **Add your API key:** copy `.env.example` to `.env` and fill in `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey).
+2. **Add your API key(s):** copy `.env.example` to `.env` and fill in `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey).
+   - *(Fallback keys)* Add `GEMINI_API_KEYS=key2,key3,...` (or `GEMINI_API_KEY_2=...`, `GEMINI_API_KEY_3=...`) so AAKI automatically rotates to the next key when quota runs out.
    - *(Optional)* Add `GMAIL_ADDRESS` and a 16-character [Google App Password](https://myaccount.google.com/apppasswords) for read/draft-only Gmail support.
 3. **Launch:** double-click **`Start AAKI.cmd`**.
    *(On first run, AAKI downloads the ~40 MB offline Vosk wake-word model into `.models/`.)*
@@ -50,9 +51,9 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 | **Muted** | Frozen matte gunmetal sphere, 0% color, diagonal brushed-silver lens slash |
 | **Error** | Fractured obsidian plates, pulsing crimson/amber molten veins, broken orbiting arc |
 | **Vision Mode** | Separate magnetic-lens eye shader (`aaki/vision_shader.py`): dark void pupil, bending laminar flow lines, RGB chromatic aberration shockwaves |
+| **Timer Mode** | Separate fisheye chromatic glass-lens countdown (`aaki/timer_shader.py`): bold digits scrolling through spherical refraction, RGB fringes & golden bloom at `0` |
 
 - **Hover the orb** for the live state tooltip.
-- **Amber radial ring** appears around the orb when a countdown timer is active.
 
 ---
 
@@ -90,7 +91,7 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 ### Memory, Notes, Timers & Reminders
 - **Memory:** *"Remember that..."* / *"Forget..."* (stored locally in `memory.json`)
 - **Notes:** *"Note: ..."* (appended with timestamp to `notes.md`)
-- **Timers:** *"Set a 5-minute timer"* (amber radial countdown ring around the orb)
+- **Timers:** *"Set a 5-minute timer"* (fisheye chromatic glass-lens countdown with golden bloom at `0`)
 - **Reminders:** *"Remind me at 9 PM to..."* (persistent across restarts in `reminders.json`)
 
 ### Custom Routines (`routines.yaml`)
