@@ -50,10 +50,13 @@
   - Speaking:    Peak fluid flex & vivid chromatic oil-slick boost
   - Muted:       Frozen gunmetal sphere, 0% color, silver lens slash
   - Error:       Fractured obsidian, crimson/amber veins, broken arc
+  - Vision Mode: Separate magnetic-lens shader (aaki/vision_shader.py)
+                 with dark void pupil, laminar flow lines, and RGB
+                 chromatic aberration shockwaves when watching screen
   - Timer Arc:   Radial amber ring around orb when a timer is active
 
 
-4. EVERYTHING AAKI CAN DO (35 TOOLS)
+4. EVERYTHING AAKI CAN DO (37 TOOLS)
 ------------------------------------
 
 [APPS & WINDOWS]
@@ -71,6 +74,10 @@
 
 [SCREEN & VISION]
   - Live screen:     Press Ctrl + Shift + Space, or ask "What's on my screen?"
+  - Vision Mode:     Say "Watch my screen" / "Switch to vision mode" to morph
+                     into the magnetic-lens eye shader (periodic screen watch).
+                     Say "Stop watching my screen" / "Exit vision mode" to
+                     morph smoothly back. (Also toggleable from right-click menu.)
   - Save screenshot: "Take a screenshot" -> saves PNG to Pictures\AAKI\
 
 [WEB & INFO]

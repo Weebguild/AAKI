@@ -43,6 +43,7 @@ class GeminiLiveEngine:
         reminders: ReminderManager | None = None,
         on_pin_change: Callable[[bool], None] | None = None,
         on_hide_now: Callable[[], None] | None = None,
+        on_vision_change: Callable[[bool], None] | None = None,
     ) -> None:
         self._on_state = on_state
         self._on_level = on_level
@@ -50,6 +51,9 @@ class GeminiLiveEngine:
         self._reminders = reminders
         self._on_pin_change = on_pin_change
         self._on_hide_now = on_hide_now
+        self._on_vision_change = on_vision_change
+        self._vision_mode = False
+        self._vision_pulse_timer: threading.Timer | None = None
 
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
@@ -72,6 +76,7 @@ class GeminiLiveEngine:
             on_sleep_request=self.stop_session,
             on_pin_change=self._on_pin_change,
             on_hide_now=self._on_hide_now,
+            on_vision_change=self.set_vision_mode,
         )
 
     @property
@@ -107,6 +112,12 @@ class GeminiLiveEngine:
         if not self._active:
             return
         self._active = False
+        self._vision_mode = False
+        if self._vision_pulse_timer:
+            self._vision_pulse_timer.cancel()
+            self._vision_pulse_timer = None
+        if self._on_vision_change:
+            self._on_vision_change(False)
         if self._loop and self._stop_event:
             self._loop.call_soon_threadsafe(self._stop_event.set)
         self._clear_playback()
@@ -128,7 +139,32 @@ class GeminiLiveEngine:
             self._on_state("muted" if self._muted else "listening", "Muted" if self._muted else "Listening")
         return self._muted
 
+    def _pulse_vision(self, seconds: float = 4.5) -> None:
+        if self._on_vision_change:
+            self._on_vision_change(True)
+        if self._vision_pulse_timer:
+            self._vision_pulse_timer.cancel()
+        if not self._vision_mode:
+            t = threading.Timer(seconds, lambda: self._on_vision_change(False) if (self._on_vision_change and not self._vision_mode) else None)
+            t.daemon = True
+            self._vision_pulse_timer = t
+            t.start()
+
+    def set_vision_mode(self, enabled: bool) -> None:
+        self._vision_mode = bool(enabled)
+        if self._vision_pulse_timer:
+            self._vision_pulse_timer.cancel()
+            self._vision_pulse_timer = None
+        if self._on_vision_change:
+            self._on_vision_change(self._vision_mode)
+        if self._vision_mode:
+            if not self._active:
+                self.start_session(send_screen=True)
+            else:
+                self.send_screen()
+
     def send_screen(self) -> None:
+        self._pulse_vision(4.5)
         if not self._active or not self._loop or not self._session:
             return
         asyncio.run_coroutine_threadsafe(self._push_screen(), self._loop)
@@ -373,13 +409,21 @@ class GeminiLiveEngine:
                             self._on_state("idle", "Idle")
                             break
 
+                async def vision_loop() -> None:
+                    while self._active and not (self._stop_event and self._stop_event.is_set()):
+                        await asyncio.sleep(4.0)
+                        if self._vision_mode and self._active:
+                            self._last_activity = time.monotonic()
+                            await self._push_screen()
+
                 send_task = asyncio.create_task(send_loop())
                 recv_task = asyncio.create_task(recv_loop())
                 idle_task = asyncio.create_task(idle_watchdog())
+                vision_task = asyncio.create_task(vision_loop())
                 stop_task = asyncio.create_task(self._stop_event.wait())
 
                 done, pending = await asyncio.wait(
-                    {send_task, recv_task, idle_task, stop_task},
+                    {send_task, recv_task, idle_task, vision_task, stop_task},
                     return_when=asyncio.FIRST_COMPLETED,
                 )
                 for task in pending:

@@ -160,6 +160,7 @@ class ToolExecutor:
         on_sleep_request: Callable[[], None] | None = None,
         on_pin_change: Callable[[bool], None] | None = None,
         on_hide_now: Callable[[], None] | None = None,
+        on_vision_change: Callable[[bool], None] | None = None,
     ) -> None:
         self.timers = timers
         self.reminders = reminders
@@ -167,6 +168,7 @@ class ToolExecutor:
         self.on_sleep_request = on_sleep_request
         self.on_pin_change = on_pin_change
         self.on_hide_now = on_hide_now
+        self.on_vision_change = on_vision_change
 
     def declarations(self) -> list[dict[str, Any]]:
         return [
@@ -473,6 +475,16 @@ class ToolExecutor:
             {
                 "name": "allow_auto_hide",
                 "description": "Unpin the AAKI orb, end the active voice session, and immediately dissolve the orb into the background. Call whenever the user says 'disappear', 'hide', 'go away', 'vanish', 'you can hide now', or 'go back to background'.",
+                "parameters": {"type": "OBJECT", "properties": {}},
+            },
+            {
+                "name": "enter_vision_mode",
+                "description": "Switch AAKI into live Vision Mode (magnetic lens eye shader) and watch the user's screen continuously by sending periodic screen snapshots. Call when the user says 'watch my screen', 'switch to vision mode', 'enter vision mode', 'eye mode', or 'keep looking at my screen'.",
+                "parameters": {"type": "OBJECT", "properties": {}},
+            },
+            {
+                "name": "exit_vision_mode",
+                "description": "Exit Vision Mode and morph smoothly back to the normal liquid-chrome orb. Call when the user says 'stop watching my screen', 'exit vision mode', 'leave vision mode', or 'back to normal mode'.",
                 "parameters": {"type": "OBJECT", "properties": {}},
             },
         ]
@@ -893,3 +905,13 @@ class ToolExecutor:
 
         threading.Timer(0.95, _vanish).start()
         return {"ok": True, "pinned": False, "note": "Dissolving into background immediately after brief reply."}
+
+    def _tool_enter_vision_mode(self) -> dict[str, Any]:
+        if self.on_vision_change:
+            self.on_vision_change(True)
+        return {"ok": True, "vision_mode": True, "note": "Entered live Vision Mode; watching screen."}
+
+    def _tool_exit_vision_mode(self) -> dict[str, Any]:
+        if self.on_vision_change:
+            self.on_vision_change(False)
+        return {"ok": True, "vision_mode": False, "note": "Exited Vision Mode; back to normal orb."}

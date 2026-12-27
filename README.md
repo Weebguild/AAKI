@@ -5,7 +5,7 @@ A minimal, real-time floating orb voice assistant for Windows, powered by the **
 - **One lightweight Python process** — no Node/Vite, no heavy server stack, no HUD popups
 - **True real-time voice** — bidirectional Gemini Live WebSocket audio with continuous multi-turn conversation
 - **Offline `"AAKI"` wake word** — energy-gated Vosk grammar listener (<1% idle CPU, 1-click toggle)
-- **35 built-in tools** — apps, windows, volume, brightness, media, live web search, screen vision, files, clipboard, timers, persistent reminders, notes, memory, custom routines, read/draft Gmail, auto-hide/pin controls, and self-diagnostics
+- **37 built-in tools** — apps, windows, volume, brightness, media, live web search, screen vision + live Vision Mode, files, clipboard, timers, persistent reminders, notes, memory, custom routines, read/draft Gmail, auto-hide/pin controls, and self-diagnostics
 
 ---
 
@@ -49,13 +49,14 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 | **Speaking** | Peak fluid flex & vivid chromatic oil-slick boost synced to AAKI's voice |
 | **Muted** | Frozen matte gunmetal sphere, 0% color, diagonal brushed-silver lens slash |
 | **Error** | Fractured obsidian plates, pulsing crimson/amber molten veins, broken orbiting arc |
+| **Vision Mode** | Separate magnetic-lens eye shader (`aaki/vision_shader.py`): dark void pupil, bending laminar flow lines, RGB chromatic aberration shockwaves |
 
 - **Hover the orb** for the live state tooltip.
 - **Amber radial ring** appears around the orb when a countdown timer is active.
 
 ---
 
-## What AAKI Can Do (35 Tools)
+## What AAKI Can Do (37 Tools)
 
 ### Apps & Windows
 - **Open apps & sites:** *"Open Chrome / VS Code / Spotify / Calculator"*, *"Open YouTube"*
@@ -69,6 +70,7 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 
 ### Screen & Vision
 - **Live screen:** press **`Ctrl + Shift + Space`** or ask *"What's on my screen?"*
+- **Vision Mode (continuous):** say *"Watch my screen"* / *"Switch to vision mode"* to morph smoothly into the magnetic-lens eye shader (sends periodic snapshots). Say *"Stop watching my screen"* / *"Exit vision mode"* to return to the normal orb. *(Also toggleable from right-click / tray menu.)*
 - **Screenshots:** *"Take a screenshot"* → saves PNG to `Pictures\AAKI\`
 
 ### Web & Info

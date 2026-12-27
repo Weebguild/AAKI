@@ -9,8 +9,11 @@ from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
+import numpy as np
+
 from aaki.config import CONFIG_PATH, MEMORY_PATH, ROUTINES_PATH, load_state, save_state
 from aaki.orb_shader import STATE_PRESETS, LiquidOrbShader, OrbParams, lerp_params
+from aaki.vision_shader import VisionLensShader
 
 
 class OrbWidget(QWidget):
@@ -24,6 +27,7 @@ class OrbWidget(QWidget):
     timer_finished = Signal(str)
     pin_changed = Signal(bool)
     hide_requested = Signal()
+    vision_changed = Signal(bool)
 
     def __init__(
         self,
@@ -34,6 +38,7 @@ class OrbWidget(QWidget):
         on_wake: Callable[[], None],
         on_toggle_wake: Callable[[], bool],
         is_wake_enabled: Callable[[], bool],
+        on_toggle_vision: Callable[[bool], None],
         get_timer_progress: Callable[[], float | None],
         on_quit: Callable[[], None],
     ) -> None:
@@ -45,6 +50,7 @@ class OrbWidget(QWidget):
         self._on_wake = on_wake
         self._on_toggle_wake = on_toggle_wake
         self._is_wake_enabled = is_wake_enabled
+        self._on_toggle_vision = on_toggle_vision
         self._get_timer_progress = get_timer_progress
         self._on_quit = on_quit
 
@@ -58,9 +64,12 @@ class OrbWidget(QWidget):
         self._pinned = not self._auto_hide
         self._dpr = max(1.0, float(QApplication.primaryScreen().devicePixelRatio() if QApplication.primaryScreen() else 1.0))
         self._shader = LiquidOrbShader(size=int(round(self._canvas * self._dpr)))
+        self._vision_shader = VisionLensShader(size=int(round(self._canvas * self._dpr)))
         self._params = OrbParams(**STATE_PRESETS["idle"].__dict__)
         self._t = 0.0
         self._t_wall = 0.0
+        self._vision_active = False
+        self._vision_mix = 0.0  # 0.0 = normal liquid-chrome orb, 1.0 = vision lens
 
         # Smooth organic show/hide animation state
         self._vis = 1.0             # 0.0 (hidden) .. 1.0 (fully visible)
@@ -108,6 +117,7 @@ class OrbWidget(QWidget):
         self.timer_finished.connect(self._on_timer_done)
         self.pin_changed.connect(self.set_pinned)
         self.hide_requested.connect(self.hide_now)
+        self.vision_changed.connect(self.set_vision_active)
 
         self._anim = QTimer(self)
         self._anim.timeout.connect(self._tick)
@@ -169,8 +179,16 @@ class OrbWidget(QWidget):
     def hide_now(self) -> None:
         """Unpin and dissolve immediately into the background."""
         self._pinned = False
+        self._vision_active = False
         self._idle_since = None
         self.dissolve()
+
+    def set_vision_active(self, active: bool) -> None:
+        self._vision_active = bool(active)
+        if self._vision_active:
+            self._idle_since = None
+            self.appear()
+        self.update()
 
     def is_pinned(self) -> bool:
         return self._pinned
@@ -198,7 +216,7 @@ class OrbWidget(QWidget):
             self._vis_start_val = self._vis
 
     def _can_auto_hide(self) -> bool:
-        if not self._auto_hide or self._pinned:
+        if not self._auto_hide or self._pinned or self._vision_active or self._vision_mix > 0.02:
             return False
         if self._state != "idle":
             return False
@@ -263,6 +281,13 @@ class OrbWidget(QWidget):
         flow = self._params.speed + 0.075 * self._smooth_level * (1.0 - self._params.muted_mix)
         self._t += flow
 
+        # Smooth organic morph into/out of Vision Mode (~0.75s in, ~0.65s out)
+        v_target = 1.0 if self._vision_active else 0.0
+        v_rate = 0.11 if self._vision_active else 0.13
+        self._vision_mix += (v_target - self._vision_mix) * v_rate
+        if abs(self._vision_mix - v_target) < 0.004:
+            self._vision_mix = v_target
+
         # Update organic show / hide animation curve
         if self._vis_dir == 1:
             self._vis_elapsed += dt
@@ -305,13 +330,35 @@ class OrbWidget(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
-        # Real-time HiDPI liquid-chrome state engine
-        frame = self._shader.render_rgba(
-            self._t,
-            level=self._smooth_level,
-            params=self._params,
-            t_wall=self._t_wall,
-        )
+        # Real-time HiDPI liquid-chrome state engine (orb_shader untouched!)
+        vm = self._vision_mix
+        if vm <= 0.005:
+            frame = self._shader.render_rgba(
+                self._t,
+                level=self._smooth_level,
+                params=self._params,
+                t_wall=self._t_wall,
+            )
+        elif vm >= 0.995:
+            frame = self._vision_shader.render_rgba(
+                self._t_wall,
+                level=self._smooth_level,
+                open_progress=1.0,
+            )
+        else:
+            f_orb = self._shader.render_rgba(
+                self._t,
+                level=self._smooth_level,
+                params=self._params,
+                t_wall=self._t_wall,
+            ).astype(np.float32)
+            f_vis = self._vision_shader.render_rgba(
+                self._t_wall,
+                level=self._smooth_level,
+                open_progress=vm,
+            ).astype(np.float32)
+            blend = vm * vm * (3.0 - 2.0 * vm)
+            frame = np.clip((1.0 - blend) * f_orb + blend * f_vis, 0, 255).astype(np.uint8)
         h, w, _ = frame.shape
         qimg = QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888)
         qimg.setDevicePixelRatio(self._dpr)
@@ -410,6 +457,12 @@ class OrbWidget(QWidget):
         a_pin.setChecked(self._pinned)
         a_pin.triggered.connect(lambda checked: self.set_pinned(checked))
         menu.addAction(a_pin)
+
+        a_vis = QAction("Vision Mode (Watch Screen)", menu)
+        a_vis.setCheckable(True)
+        a_vis.setChecked(self._vision_active)
+        a_vis.triggered.connect(lambda checked: self._on_toggle_vision(checked))
+        menu.addAction(a_vis)
 
         wake_state = "On" if self._is_wake_enabled() else "Off"
         a_wake = QAction(f"Wake Word (AAKI): {wake_state}", menu)

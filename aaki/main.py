@@ -58,6 +58,10 @@ def main() -> int:
         if orb_ref:
             orb_ref[0].hide_requested.emit()
 
+    def on_vision_change(active: bool) -> None:
+        if orb_ref:
+            orb_ref[0].vision_changed.emit(active)
+
     engine = GeminiLiveEngine(
         on_state=on_state,
         on_level=on_level,
@@ -65,6 +69,7 @@ def main() -> int:
         reminders=reminders,
         on_pin_change=on_pin_change,
         on_hide_now=on_hide_now,
+        on_vision_change=on_vision_change,
     )
 
     hk_cfg = cfg.get("hotkeys", {}) or {}
@@ -106,6 +111,7 @@ def main() -> int:
         on_wake=on_wake_trigger,
         on_toggle_wake=toggle_wake,
         is_wake_enabled=lambda: wake.enabled,
+        on_toggle_vision=engine.set_vision_mode,
         get_timer_progress=timers.progress,
         on_quit=quit_app,
     )
