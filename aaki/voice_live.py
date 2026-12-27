@@ -174,7 +174,8 @@ class GeminiLiveEngine:
         out_rate = int(audio_cfg.get("output_sample_rate", 24000))
         chunk_ms = int(audio_cfg.get("chunk_ms", 40))
         echo_guard = bool(audio_cfg.get("echo_guard", True))
-        barge_in_threshold = float(audio_cfg.get("barge_in_threshold", 0.32))
+        barge_in_enabled = bool(audio_cfg.get("barge_in_enabled", False))
+        barge_in_threshold = float(audio_cfg.get("barge_in_threshold", 0.35))
         idle_timeout_s = float(audio_cfg.get("idle_timeout_s", 45))
         in_block = max(256, int(in_rate * chunk_ms / 1000))
         self._last_activity = time.monotonic()
@@ -215,6 +216,9 @@ class GeminiLiveEngine:
                 or now < self._speak_end_at
             )
             if echo_guard and in_playback:
+                if not barge_in_enabled:
+                    self._barge_hits = 0
+                    return
                 if level >= barge_in_threshold:
                     self._barge_hits += 1
                     if self._barge_hits >= 2:

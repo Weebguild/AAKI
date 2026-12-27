@@ -38,11 +38,11 @@ audio:
   input_sample_rate: 16000
   output_sample_rate: 24000
   chunk_ms: 40
-  # Smart barge-in: blocks quiet laptop speaker echo while AAKI talks,
-  # but opens the mic instantly when your voice crosses barge_in_threshold (0.0–1.0).
-  # Lower if it's hard to interrupt you; raise if speaker echo still cuts AAKI off.
+  # Smart echo guard: blocks laptop speaker echo while AAKI talks so it never cuts itself off.
+  # On headphones, set echo_guard: false (or barge_in_enabled: true) to talk over AAKI hands-free.
   echo_guard: true
-  barge_in_threshold: 0.32
+  barge_in_enabled: false
+  barge_in_threshold: 0.35
   # Seconds of silence before a live session closes and returns to idle + wake word.
   idle_timeout_s: 15
 
