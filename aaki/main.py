@@ -112,6 +112,7 @@ def main() -> int:
         on_toggle_wake=toggle_wake,
         is_wake_enabled=lambda: wake.enabled,
         on_toggle_vision=engine.set_vision_mode,
+        on_force_sleep=engine.stop_session,
         get_timer_progress=timers.progress,
         get_timer_remaining=timers.remaining,
         get_timer_meta=lambda: (timers.is_paused(), *timers.last_event()),

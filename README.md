@@ -35,7 +35,7 @@ A minimal, real-time floating orb voice assistant for Windows, powered by the **
 | **Right-click orb** | Mute, toggle Wake Word On/Off, edit configs, or quit |
 
 - **Multi-turn chat:** stays open naturally until **15 seconds of silence** (configurable via `idle_timeout_s` in `config.yaml`).
-- **Auto-hide & materialize:** smoothly sinks & fades into the background **4 seconds** after returning to `idle` (**0% UI CPU while hidden**), and rises right back on `"AAKI"`, `Ctrl + Space`, or clicking the **system tray icon**. Never hides during active chat, `muted`, `error`, hover, or active timers. Say *"stay on screen"* to pin it, or *"disappear"* / *"go away"* to immediately end the chat and dissolve right away.
+- **Alexa-style auto-hide & sleep:** once idle and done with all tasks, AAKI **always closes the live Gemini session** and smoothly dissolves into the background **4 seconds** later (**0% UI CPU and zero cloud listening while hidden**). Only the offline `"AAKI"` wake word, `Ctrl + Space`, or clicking the **system tray icon** brings it right back. Say *"stay on screen"* to pin it, or *"disappear"* / *"go away"* to finish its reply and vanish immediately.
 
 ### Orb Design & States
 

@@ -42,8 +42,9 @@ class OrbWidget(QWidget):
         on_toggle_wake: Callable[[], bool],
         is_wake_enabled: Callable[[], bool],
         on_toggle_vision: Callable[[bool], None],
-        get_timer_progress: Callable[[], float | None],
-        get_timer_remaining: Callable[[], tuple[float, float] | None],
+        on_force_sleep: Callable[[], None] | None = None,
+        get_timer_progress: Callable[[], float | None] = lambda: None,
+        get_timer_remaining: Callable[[], tuple[float, float] | None] = lambda: None,
         get_timer_meta: Callable[[], tuple[bool, str, float]] | None = None,
         on_quit: Callable[[], None] = lambda: None,
     ) -> None:
@@ -56,6 +57,7 @@ class OrbWidget(QWidget):
         self._on_toggle_wake = on_toggle_wake
         self._is_wake_enabled = is_wake_enabled
         self._on_toggle_vision = on_toggle_vision
+        self._on_force_sleep = on_force_sleep or (lambda: None)
         self._get_timer_progress = get_timer_progress
         self._get_timer_remaining = get_timer_remaining
         self._get_timer_meta = get_timer_meta or (lambda: (False, "", 0.0))
@@ -220,7 +222,9 @@ class OrbWidget(QWidget):
             self._vis_start_val = self._vis
 
     def dissolve(self) -> None:
-        """Sink & fade smoothly into the background, then pause render timer."""
+        """Sink & fade smoothly into the background, always closing live voice first."""
+        # Ironclad Alexa guarantee: never keep Gemini Live open while orb is hidden!
+        self._on_force_sleep()
         if not self.isVisible():
             return
         if self._vis_dir != -1:

@@ -23,12 +23,13 @@
 
 - Right-click orb or tray icon -> Mute, Pin on Screen, Wake Word On/Off,
                                   Edit Configs, Quit AAKI.
-- Auto-hide:               Smoothly dissolves into the background 4s after
-                           returning to idle (0% UI CPU while hidden!) and
-                           surfaces right back when you say "AAKI", press
-                           Ctrl + Space, or click the system tray icon.
+- Auto-hide (Alexa flow):  When idle and done with all tasks, AAKI closes
+                           its live voice session cleanly and dissolves into
+                           the background 4s later (0% UI CPU, ZERO Gemini
+                           Live listening while hidden!). Say "AAKI", press
+                           Ctrl + Space, or click the tray icon to wake it.
                            Say "stay on screen" to pin it, or "disappear" /
-                           "go away" to end the chat and vanish immediately.
+                           "go away" to finish replying and vanish at once.
 - Multi-turn chat:         Stay talking naturally—AAKI keeps the live
                            conversation open until 15 seconds of silence.
 - Return to idle early:    Say "bye", "thanks, that's all", or "go to sleep"
