@@ -1,10 +1,12 @@
-"""Procedural 3D restless particle-lattice shader for AAKI's disappear/dissolve state.
+"""Procedural 3D restless particle-lattice shader for AAKI's appear/disappear states.
 
 Completely separate from aaki/orb_shader.py (which stays untouched).
-Renders a dense latitude/longitude sphere of glowing micro-particles deformed by
-agitated asymmetric waves: deep indigo-violet center warming across folded crests
-into magenta, crimson, fiery ember-red, and glowing amber-orange. As `progress`
-advances (0.0 -> 1.0), the lattice breaks apart and scatters into thin air.
+Renders a dense latitude/longitude sphere of glowing micro-particles in AAKI's
+signature dark liquid-chrome oil-slick palette: deep midnight-obsidian core,
+electric cobalt/cyan sheen, iridescent violet-magenta wave folds, subtle
+mint-aqua shimmer, and crisp liquid-silver specular crests.
+- Disappear: `progress` 0.0 -> 1.0 (intact tense lattice scatters into thin air)
+- Appear:    `progress` 1.0 -> 0.0 (scattered particles coalesce into the orb)
 """
 
 from __future__ import annotations
@@ -41,20 +43,20 @@ class DissolveParticleShader:
         self._out = np.empty((self.size, self.size, 4), dtype=np.uint8)
 
     def render_rgba(self, t: float, progress: float = 0.0) -> np.ndarray:
-        """Render one RGBA uint8 frame of the restless particle lattice.
+        """Render one RGBA uint8 frame of the restless oil-slick particle lattice.
 
-        `progress`: 0.0 (tense intact restless mesh) -> 1.0 (fully scattered & faded out).
+        `progress`: 0.0 (intact restless mesh) -> 1.0 (fully scattered & faded out).
         """
         p = min(1.0, max(0.0, float(progress)))
         p_e = p * p * (3.0 - 2.0 * p)
 
-        # Slow uneasy rotation + restless agitated multi-harmonic surface folds
+        # Slow fluid rotation + restless multi-harmonic surface folds
         ry = t * 0.42
         rx = 0.34 + 0.14 * math.sin(t * 0.72)
         cy, sy = math.cos(ry), math.sin(ry)
         cx, sx = math.cos(rx), math.sin(rx)
 
-        # Tense, uncomfortable multi-lobed displacement (stronger as it breaks apart)
+        # Organic multi-lobed displacement (stronger as it breaks apart / coalesces)
         bx, by, bz = self._sx, self._sy, self._sz
         disp = (
             0.16 * np.sin(3.0 * self._u + 2.0 * self._v - t * 2.2)
@@ -62,11 +64,11 @@ class DissolveParticleShader:
             + 0.08 * np.sin(6.0 * bx + 5.0 * by - t * 3.8 + self._jphase * 0.25)
             + 0.06 * np.cos(7.0 * bz - 6.0 * bx + t * 4.4)
         )
-        # Subtle high-frequency nervous tremor
-        tremor = 0.022 * (1.0 + 1.8 * p_e) * np.sin(t * 14.0 + self._jphase)
+        # Subtle high-frequency shimmer tremor
+        tremor = 0.020 * (1.0 + 1.6 * p_e) * np.sin(t * 13.0 + self._jphase)
         rad = 0.56 + disp * (0.78 + 0.75 * p_e) + tremor
 
-        # Scatter particles outward & drift slightly upward/sideways as progress -> 1
+        # Scatter particles outward & drift slightly upward as progress -> 1
         scatter = (p ** 1.45) * 0.55 * self._jamp
         px = bx * rad + self._jdir[:, 0] * scatter
         py = by * rad + self._jdir[:, 1] * scatter - (p ** 1.6) * 0.08
@@ -91,37 +93,50 @@ class DissolveParticleShader:
         z_v = z2[in_bounds]
         d_v = disp[in_bounds]
         ph_v = self._jphase[in_bounds]
+        u_v = self._u[in_bounds]
+        v_v = self._v[in_bounds]
 
-        # Color ramp matching reference:
-        # Deep indigo-violet core -> magenta -> crimson -> fiery red -> glowing orange-amber crests
-        heat = np.clip(0.32 + d_v * 2.1 + (0.28 - z_v * 0.25) + 0.22 * p_e, 0.0, 1.0)
-        # Flicker subtly for restless energy
-        flicker = 0.78 + 0.22 * np.sin(t * 9.5 + ph_v)
-        depth_fade = np.clip((z_v + 1.15) / 1.9, 0.22, 1.0)
+        # AAKI's signature oil-slick liquid-chrome accent palette:
+        # Deep obsidian-indigo core -> electric cobalt -> violet-magenta iridescence
+        # -> glowing cyan-aqua sheen -> crisp liquid-silver specular crest
+        heat = np.clip(0.30 + d_v * 2.15 + (0.28 - z_v * 0.25) + 0.20 * p_e, 0.0, 1.0)
+        flicker = 0.80 + 0.20 * np.sin(t * 9.0 + ph_v)
+        depth_fade = np.clip((z_v + 1.15) / 1.9, 0.24, 1.0)
         fade_out = max(0.0, 1.0 - np.power(p, 1.55))
 
-        # Smooth 4-stop gradient: indigo (0.0) -> crimson-magenta (0.42) -> fiery red (0.72) -> amber-gold (1.0)
-        c_indigo = np.array([0.22, 0.10, 0.52], dtype=np.float32)
-        c_magenta = np.array([0.86, 0.10, 0.34], dtype=np.float32)
-        c_red = np.array([1.00, 0.22, 0.04], dtype=np.float32)
-        c_amber = np.array([1.00, 0.72, 0.14], dtype=np.float32)
+        c_obsidian = np.array([0.07, 0.10, 0.28], dtype=np.float32)
+        c_violet = np.array([0.52, 0.20, 0.88], dtype=np.float32)
+        c_cyan = np.array([0.14, 0.78, 1.00], dtype=np.float32)
+        c_silver = np.array([0.86, 0.95, 1.00], dtype=np.float32)
 
-        h1 = np.clip(heat / 0.42, 0.0, 1.0)[..., None]
-        h2 = np.clip((heat - 0.42) / 0.30, 0.0, 1.0)[..., None]
+        h1 = np.clip(heat / 0.40, 0.0, 1.0)[..., None]
+        h2 = np.clip((heat - 0.40) / 0.32, 0.0, 1.0)[..., None]
         h3 = np.clip((heat - 0.72) / 0.28, 0.0, 1.0)[..., None]
 
-        col = (1.0 - h1) * c_indigo + h1 * c_magenta
-        col = (1.0 - h2) * col + h2 * c_red
-        col = (1.0 - h3) * col + h3 * c_amber
-        # Hot bright tip near crest peaks
-        col += (np.power(heat, 3.0) * 0.25)[..., None]
+        col = (1.0 - h1) * c_obsidian + h1 * c_violet
+        col = (1.0 - h2) * col + h2 * c_cyan
+        col = (1.0 - h3) * col + h3 * c_silver
 
-        alpha_pt = np.clip(depth_fade * flicker * fade_out * (0.72 + 0.55 * heat), 0.0, 1.0)
+        # Subtle traveling iridescent film tint (mint-aqua / soft rose-magenta glint like the orb)
+        film = 0.5 + 0.5 * np.sin(2.4 * u_v - 1.8 * v_v + t * 1.65)
+        irid_tint = np.stack(
+            [
+                0.28 + 0.42 * np.cos(6.28318 * (film * 0.6 + 0.82)),
+                0.56 + 0.34 * np.cos(6.28318 * (film * 0.6 + 0.34)),
+                0.90 + 0.10 * np.cos(6.28318 * (film * 0.6 + 0.62)),
+            ],
+            axis=-1,
+        )
+        col = 0.78 * col + 0.22 * irid_tint
+        # Crisp pearl-silver specular spark on crest peaks
+        col += (np.power(heat, 3.0) * 0.26)[..., None]
+
+        alpha_pt = np.clip(depth_fade * flicker * fade_out * (0.74 + 0.52 * heat), 0.0, 1.0)
 
         fb = self._fb
         fb.fill(0.0)
 
-        # Rich glowing particle splat (bright crisp dot + soft ember halo)
+        # Rich glowing particle splat (bright crisp dot + soft prismatic halo)
         for dy, dx, wt in ((0, 0, 1.0), (0, 1, 0.72), (1, 0, 0.72), (0, -1, 0.45), (-1, 0, 0.45)):
             wa = alpha_pt * wt
             np.maximum.at(fb[..., 0], (iy + dy, ix + dx), col[:, 0] * wa)

@@ -383,16 +383,12 @@ class OrbWidget(QWidget):
         # Update organic show / hide animation curve
         if self._vis_dir == 1:
             self._vis_elapsed += dt
-            dur = 0.48
+            dur = 0.78
             u = min(1.0, self._vis_elapsed / dur)
-            # Soft buoyant spring overshoot
-            c1 = 1.70158
-            c3 = c1 + 1.0
-            eased = 1.0 + c3 * ((u - 1.0) ** 3) + c1 * ((u - 1.0) ** 2)
-            self._vis = self._vis_start_val + (1.0 - self._vis_start_val) * eased
-            y_off = round((1.0 - min(1.0, eased)) * self._drift_px)
-            self.move(self._base_pos.x(), self._base_pos.y() + max(-4, y_off))
-            self.setWindowOpacity(max(0.0, min(1.0, u**0.6)))
+            # Signature oil-slick particle coalesce in place (no boring slide-up!)
+            self._vis = min(1.0, self._vis_start_val + (1.0 - self._vis_start_val) * u)
+            self.move(self._base_pos)
+            self.setWindowOpacity(1.0)
             if u >= 1.0:
                 self._vis = 1.0
                 self._vis_dir = 0
@@ -402,7 +398,7 @@ class OrbWidget(QWidget):
             self._vis_elapsed += dt
             dur = 0.95
             u = min(1.0, self._vis_elapsed / dur)
-            # Restless crimson particle disintegration (no boring shrink/sink!)
+            # Oil-slick cyan/violet/silver particle disintegration
             self._vis = max(0.0, 1.0 - u)
             self.setWindowOpacity(1.0)
             if u >= 1.0:
@@ -426,17 +422,31 @@ class OrbWidget(QWidget):
             self._preview_state in ("disappear", "dissolve")
             and time.monotonic() < self._preview_until
         )
-        if self._vis_dir == -1 or previewing_dissolve:
+        if self._vis_dir in (1, -1) or previewing_dissolve:
             if previewing_dissolve:
                 # Cycle smoothly through restless mesh -> scattering -> reassembling during preview
                 u = (time.monotonic() - self._preview_start) / max(1.0, self._preview_dur)
                 prog = min(0.88, max(0.0, (u * 1.15) if u < 0.78 else (1.0 - u) * 3.5))
                 frame = self._dissolve_shader.render_rgba(self._t_wall, progress=prog)
+            elif self._vis_dir == 1:
+                # Appear: scattered oil-slick cyan/violet/silver particles coalesce into the orb
+                u = min(1.0, self._vis_elapsed / 0.78)
+                prog = max(0.0, (1.0 - u / 0.80)) * 0.94 if u < 0.80 else 0.0
+                f_part = self._dissolve_shader.render_rgba(self._t_wall, progress=prog)
+                if u > 0.56:
+                    mix = (u - 0.56) / 0.44
+                    mix = mix * mix * (3.0 - 2.0 * mix)
+                    f_orb = self._shader.render_rgba(
+                        self._t, level=self._smooth_level, params=self._params, t_wall=self._t_wall
+                    ).astype(np.float32)
+                    frame = np.clip((1.0 - mix) * f_part.astype(np.float32) + mix * f_orb, 0, 255).astype(np.uint8)
+                else:
+                    frame = f_part
             else:
                 u = min(1.0, self._vis_elapsed / 0.95)
                 f_part = self._dissolve_shader.render_rgba(self._t_wall, progress=u)
                 if u < 0.28:
-                    # Smooth cross-shatter from solid orb into restless crimson particle mesh
+                    # Smooth cross-shatter from solid orb into restless oil-slick particle mesh
                     mix = u / 0.28
                     f_orb = self._shader.render_rgba(
                         self._t, level=self._smooth_level, params=self._params, t_wall=self._t_wall
@@ -527,8 +537,8 @@ class OrbWidget(QWidget):
         qimg = QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888)
         qimg.setDevicePixelRatio(self._dpr)
 
-        # Apply smooth elastic scale during appear (+ live timer recoil; dissolve scatters in full canvas!)
-        s = (1.0 if self._vis_dir == -1 else max(0.18, self._vis)) * (1.0 + self._timer_impulse * 0.11)
+        # Apply full-canvas rendering during particle appear/dissolve (+ live timer recoil)
+        s = (1.0 if self._vis_dir in (1, -1) else max(0.18, self._vis)) * (1.0 + self._timer_impulse * 0.11)
         cx = self.width() / 2.0
         cy = self.height() / 2.0
         if abs(s - 1.0) > 0.005:
