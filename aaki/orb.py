@@ -31,6 +31,7 @@ class OrbWidget(QWidget):
     pin_changed = Signal(bool)
     hide_requested = Signal()
     vision_changed = Signal(bool)
+    preview_requested = Signal(str, float)
 
     def __init__(
         self,
@@ -84,6 +85,10 @@ class OrbWidget(QWidget):
         self._timer_hold_until = 0.0
         self._last_timer_total = 1.0
         self._timer_impulse = 0.0
+        self._preview_state: str = ""
+        self._preview_until: float = 0.0
+        self._preview_start: float = 0.0
+        self._preview_dur: float = 10.0
 
         # Smooth organic show/hide animation state
         self._vis = 1.0             # 0.0 (hidden) .. 1.0 (fully visible)
@@ -132,6 +137,7 @@ class OrbWidget(QWidget):
         self.pin_changed.connect(self.set_pinned)
         self.hide_requested.connect(self.hide_now)
         self.vision_changed.connect(self.set_vision_active)
+        self.preview_requested.connect(self.start_preview)
 
         self._anim = QTimer(self)
         self._anim.timeout.connect(self._tick)
@@ -232,6 +238,19 @@ class OrbWidget(QWidget):
             self._vis_elapsed = 0.0
             self._vis_start_val = self._vis
 
+    def start_preview(self, state: str, seconds: float = 10.0) -> None:
+        """Visually simulate any orb state for `seconds` without changing real behavior."""
+        st = state.strip().lower()
+        dur = max(1.0, min(30.0, float(seconds)))
+        now = time.monotonic()
+        self._preview_state = st
+        self._preview_start = now
+        self._preview_dur = dur
+        self._preview_until = now + dur
+        self._idle_since = None
+        self.appear()
+        self.update()
+
     def _can_auto_hide(self) -> bool:
         if (
             not self._auto_hide
@@ -240,6 +259,7 @@ class OrbWidget(QWidget):
             or self._vision_mix > 0.02
             or self._timer_mix > 0.02
             or time.monotonic() < self._timer_hold_until
+            or time.monotonic() < self._preview_until
         ):
             return False
         if self._state != "idle":
@@ -312,29 +332,46 @@ class OrbWidget(QWidget):
     def _tick(self) -> None:
         dt = 0.033
         self._t_wall += dt
-        target = STATE_PRESETS.get(self._state, STATE_PRESETS["idle"])
-        lerp_rate = 0.34 if self._state == "error" else 0.14
+        now = time.monotonic()
+
+        previewing = bool(self._preview_state) and now < self._preview_until
+        if self._preview_state and not previewing:
+            self._preview_state = ""
+            if self._state == "idle":
+                self._idle_since = now
+
+        active_state = self._preview_state if (previewing and self._preview_state in STATE_PRESETS) else self._state
+        target = STATE_PRESETS.get(active_state, STATE_PRESETS["idle"])
+        lerp_rate = 0.34 if active_state == "error" else 0.14
         self._params = lerp_params(self._params, target, lerp_rate)
 
-        rate = 0.55 if self._level > self._smooth_level else 0.18
-        self._smooth_level += (self._level - self._smooth_level) * rate
+        target_level = self._level
+        if previewing and self._preview_state in ("speaking", "listening"):
+            target_level = max(
+                target_level,
+                0.35 + 0.32 * (0.5 + 0.5 * math.sin(self._t_wall * 7.2)) * (0.6 + 0.4 * math.sin(self._t_wall * 2.1)),
+            )
+        rate = 0.55 if target_level > self._smooth_level else 0.18
+        self._smooth_level += (target_level - self._smooth_level) * rate
 
         flow = self._params.speed + 0.075 * self._smooth_level * (1.0 - self._params.muted_mix)
         self._t += flow
 
-        # Smooth organic morph into/out of Vision Mode (~0.75s in, ~0.65s out)
-        v_target = 1.0 if self._vision_active else 0.0
-        v_rate = 0.11 if self._vision_active else 0.13
+        vision_on = self._vision_active or (previewing and self._preview_state == "vision")
+        v_target = 1.0 if vision_on else 0.0
+        v_rate = 0.11 if vision_on else 0.13
         self._vision_mix += (v_target - self._vision_mix) * v_rate
         if abs(self._vision_mix - v_target) < 0.004:
             self._vision_mix = v_target
 
-        # Smooth organic morph into/out of fisheye glass Timer Mode
         t_info = self._get_timer_remaining()
-        timer_on = t_info is not None or self._t_wall < 0.0 or time.monotonic() < self._timer_hold_until
+        preview_timer = previewing and self._preview_state == "timer"
+        timer_on = t_info is not None or preview_timer or now < self._timer_hold_until
         if t_info is not None:
             self._last_timer_total = t_info[1]
             self.appear()
+        elif preview_timer:
+            self._last_timer_total = self._preview_dur
         tm_target = 1.0 if timer_on else 0.0
         tm_rate = 0.16 if timer_on else 0.12
         self._timer_mix += (tm_target - self._timer_mix) * tm_rate
@@ -388,8 +425,16 @@ class OrbWidget(QWidget):
         tm = self._timer_mix
         if tm > 0.005:
             t_info = self._get_timer_remaining()
-            rem_s, tot_s = t_info if t_info else (0.0, self._last_timer_total)
-            paused, ev_kind, ev_at = self._get_timer_meta()
+            if t_info:
+                rem_s, tot_s = t_info
+                paused, ev_kind, ev_at = self._get_timer_meta()
+            elif self._preview_state == "timer" and time.monotonic() < self._preview_until:
+                rem_s = max(0.0, self._preview_until - time.monotonic())
+                tot_s = self._preview_dur
+                paused, ev_kind, ev_at = False, "", 0.0
+            else:
+                rem_s, tot_s = 0.0, self._last_timer_total
+                paused, ev_kind, ev_at = self._get_timer_meta()
             age = time.monotonic() - ev_at if ev_at > 0.0 else 99.0
             impulse = 0.0
             flash_amt = 0.0

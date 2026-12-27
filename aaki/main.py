@@ -62,6 +62,10 @@ def main() -> int:
         if orb_ref:
             orb_ref[0].vision_changed.emit(active)
 
+    def on_preview_state(state: str, seconds: float) -> None:
+        if orb_ref:
+            orb_ref[0].preview_requested.emit(state, seconds)
+
     engine = GeminiLiveEngine(
         on_state=on_state,
         on_level=on_level,
@@ -70,6 +74,7 @@ def main() -> int:
         on_pin_change=on_pin_change,
         on_hide_now=on_hide_now,
         on_vision_change=on_vision_change,
+        on_preview_state=on_preview_state,
     )
 
     hk_cfg = cfg.get("hotkeys", {}) or {}

@@ -166,7 +166,7 @@ def build_system_instruction(cfg: dict[str, Any]) -> str:
         f"set_brightness, media_control (play/pause/next/prev/restart/seek/now_playing/play_query), get_system_status, top_processes, "
         f"power_action (lock/sleep), get_weather, web_search, get_clipboard, clipboard_write, open_path (folder or VS Code), "
         f"search_files, organize_downloads, git_status, look_at_screen, vision_mode, set_timer, adjust_timer, control_timer, "
-        f"reminder, add_note, memory, run_routine, check_inbox (incl. search query), draft_email, orb_visibility, get_aaki_diagnostics, go_to_sleep.\n"
+        f"reminder, add_note, memory, run_routine, check_inbox (incl. search query), draft_email, orb_visibility, preview_state, get_aaki_diagnostics, go_to_sleep.\n"
         f"- Vision Mode: when asked to 'watch my screen' or 'switch to vision mode', call vision_mode(enabled=true). "
         f"Call vision_mode(enabled=false) when asked to stop watching or return to normal.\n"
         f"- Auto-hide: after returning to idle for {cfg.get('orb', {}).get('auto_hide_s', 4)}s, the orb smoothly dissolves into the background "

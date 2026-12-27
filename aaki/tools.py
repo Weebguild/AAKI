@@ -311,6 +311,7 @@ class ToolExecutor:
         on_pin_change: Callable[[bool], None] | None = None,
         on_hide_now: Callable[[], None] | None = None,
         on_vision_change: Callable[[bool], None] | None = None,
+        on_preview_state: Callable[[str, float], None] | None = None,
     ) -> None:
         self.timers = timers
         self.reminders = reminders
@@ -319,6 +320,7 @@ class ToolExecutor:
         self.on_pin_change = on_pin_change
         self.on_hide_now = on_hide_now
         self.on_vision_change = on_vision_change
+        self.on_preview_state = on_preview_state
 
     def declarations(self) -> list[dict[str, Any]]:
         """Ultra-lean tool schema (33 tools, zero bloat, upgraded media_control)."""
@@ -355,6 +357,7 @@ class ToolExecutor:
             {"name": "draft_email", "description": "Save a draft email in Gmail Drafts (never sends automatically).", "parameters": {"type": "OBJECT", "properties": {"to": {"type": "STRING"}, "subject": {"type": "STRING"}, "body": {"type": "STRING"}}, "required": ["to", "subject", "body"]}},
             {"name": "orb_visibility", "description": "pin (stay visible) or hide (end chat & dissolve immediately on disappear/vanish/go away).", "parameters": {"type": "OBJECT", "properties": {"mode": {"type": "STRING"}}, "required": ["mode"]}},
             {"name": "get_aaki_diagnostics", "description": "Inspect AAKI's health: config, API key count, Gmail status, wake-word model, and logs.", "parameters": {"type": "OBJECT", "properties": {}}},
+            {"name": "preview_state", "description": "Visually simulate an orb state for N seconds (default 10) without changing real behavior: idle, connecting, listening, thinking, speaking, muted, error, vision, or timer.", "parameters": {"type": "OBJECT", "properties": {"state": {"type": "STRING"}, "seconds": {"type": "NUMBER"}}, "required": ["state"]}},
             {"name": "go_to_sleep", "description": "End voice session and return to idle after reply (on bye/stop listening).", "parameters": {"type": "OBJECT", "properties": {}}},
         ]
 
@@ -1116,6 +1119,16 @@ class ToolExecutor:
         if m in ("hide", "disappear", "vanish", "auto"):
             return self._tool_allow_auto_hide()
         return {"ok": False, "error": f"Unknown visibility mode: {mode}"}
+
+    def _tool_preview_state(self, state: str, seconds: float = 10.0) -> dict[str, Any]:
+        valid = {"idle", "connecting", "listening", "thinking", "speaking", "muted", "error", "vision", "timer"}
+        st = state.strip().lower()
+        if st not in valid:
+            return {"ok": False, "error": f"Unknown state '{state}'. Choose from: {', '.join(sorted(valid))}"}
+        dur = max(1.0, min(30.0, float(seconds)))
+        if self.on_preview_state:
+            self.on_preview_state(st, dur)
+        return {"ok": True, "previewing": st, "seconds": dur}
 
     def _tool_power_action(self, action: str) -> dict[str, Any]:
         act = action.strip().lower()

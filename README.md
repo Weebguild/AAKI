@@ -57,7 +57,7 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 
 ---
 
-## What AAKI Can Do (33 Ultra-Lean Tools)
+## What AAKI Can Do (34 Ultra-Lean Tools)
 
 ### Apps, Windows & System Care
 - **Open apps & sites:** *"Open Chrome / VS Code / Spotify / Calculator"*, *"Open YouTube"*, *"Search YouTube for..."*
@@ -102,6 +102,7 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 - *"Morning brief"* → Weather + system status
 
 ### Self-Awareness, Visibility & Diagnostics
+- **State preview (visual only):** *"Simulate error state"*, *"Preview vision mode"*, *"Show timer state"* (10 s visual simulation — returns cleanly without altering real state)
 - **Pin / auto-hide:** *"Stay on screen"*, *"Don't disappear"*, *"You can hide now"*
 - Ask *"How do you work?"* or *"Is something wrong with you?"* — AAKI checks its API key status, Gmail setup, wake-word model, config, and recent `aaki.log` entries and reports plainly.
 

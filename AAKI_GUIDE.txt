@@ -64,7 +64,7 @@
                  amber compress, pause freeze, final-5s pulse) & audio alert
 
 
-4. EVERYTHING AAKI CAN DO (33 ULTRA-LEAN TOOLS)
+4. EVERYTHING AAKI CAN DO (34 ULTRA-LEAN TOOLS)
 ------------------------------------
 
 [APPS & WINDOWS]
@@ -139,6 +139,8 @@
 
 [SELF-AWARENESS, VISIBILITY & DIAGNOSTICS]
   - "Stay on screen" / "Pin yourself" / "You can hide now"
+  - "Simulate error state" / "Preview vision mode" / "Show timer state"
+    (Purely visual 10-second preview — doesn't change real behavior!)
   - "How do you work?"
   - "Is something wrong with you?" / "Check your diagnostics"
     (Checks API key status, Gmail setup, wake-word model, config, and logs.)
