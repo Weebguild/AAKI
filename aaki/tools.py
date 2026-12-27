@@ -107,13 +107,15 @@ def get_active_window_title() -> str:
 
 
 class TimerManager:
-    """Tracks a single active visual countdown timer for the orb's radial ring."""
+    """Tracks a single active visual countdown timer with full control (pause/resume/adjust/cancel)."""
 
     def __init__(self, on_done: Callable[[str], None] | None = None) -> None:
         self._lock = threading.Lock()
         self._label = ""
         self._start = 0.0
         self._end = 0.0
+        self._total = 0.0
+        self._paused_rem: float | None = None
         self._timer: threading.Timer | None = None
         self._on_done = on_done
 
@@ -123,30 +125,137 @@ class TimerManager:
             if self._timer:
                 self._timer.cancel()
             self._label = label
+            self._paused_rem = None
+            self._total = float(seconds)
             self._start = time.monotonic()
-            self._end = self._start + seconds
-            t = threading.Timer(seconds, self._finish, args=(label,))
+            self._end = self._start + self._total
+            t = threading.Timer(self._total, self._finish, args=(label,))
             t.daemon = True
             self._timer = t
             t.start()
 
     def cancel(self) -> bool:
-        """Cancel the active countdown timer if one is running."""
+        """Cancel the active countdown timer if one is running or paused."""
         with self._lock:
-            had = self._timer is not None or self._end > 0.0
+            had = self._timer is not None or self._end > 0.0 or self._paused_rem is not None
             if self._timer:
                 self._timer.cancel()
                 self._timer = None
             self._end = 0.0
             self._start = 0.0
+            self._total = 0.0
+            self._paused_rem = None
             self._label = ""
             return had
+
+    def pause(self) -> dict[str, Any]:
+        with self._lock:
+            if self._paused_rem is not None:
+                return {"ok": True, "paused": True, "remaining_seconds": round(self._paused_rem)}
+            if not self._end:
+                return {"ok": False, "error": "No active timer to pause."}
+            rem = max(0.0, self._end - time.monotonic())
+            if self._timer:
+                self._timer.cancel()
+                self._timer = None
+            self._paused_rem = rem
+            self._end = 0.0
+            return {"ok": True, "paused": True, "remaining_seconds": round(rem), "label": self._label}
+
+    def resume(self) -> dict[str, Any]:
+        with self._lock:
+            if self._paused_rem is None:
+                return {"ok": False, "error": "No paused timer to resume."}
+            rem = max(0.5, self._paused_rem)
+            self._paused_rem = None
+            self._end = time.monotonic() + rem
+            t = threading.Timer(rem, self._finish, args=(self._label,))
+            t.daemon = True
+            self._timer = t
+            t.start()
+            return {"ok": True, "paused": False, "remaining_seconds": round(rem), "label": self._label}
+
+    def adjust(self, delta_seconds: int) -> dict[str, Any]:
+        """Add (positive) or subtract (negative) seconds from the active or paused timer."""
+        delta = float(int(delta_seconds))
+        with self._lock:
+            if self._paused_rem is not None:
+                new_rem = max(1.0, self._paused_rem + delta)
+                self._paused_rem = new_rem
+                self._total = max(self._total, new_rem)
+                return {
+                    "ok": True,
+                    "paused": True,
+                    "remaining_seconds": round(new_rem),
+                    "total_seconds": round(self._total),
+                    "label": self._label,
+                }
+            if not self._end:
+                return {"ok": False, "error": "No active timer to adjust."}
+            now = time.monotonic()
+            new_rem = (self._end - now) + delta
+            if self._timer:
+                self._timer.cancel()
+                self._timer = None
+            if new_rem <= 0.0:
+                label = self._label
+                self._end = 0.0
+                self._start = 0.0
+                self._total = 0.0
+                self._label = ""
+                trigger_done = True
+            else:
+                trigger_done = False
+                self._total = max(self._total, new_rem)
+                self._end = now + new_rem
+                t = threading.Timer(new_rem, self._finish, args=(self._label,))
+                t.daemon = True
+                self._timer = t
+                t.start()
+        if trigger_done:
+            if self._on_done:
+                self._on_done(label)
+            return {"ok": True, "finished": True, "remaining_seconds": 0}
+        return {
+            "ok": True,
+            "paused": False,
+            "remaining_seconds": round(new_rem),
+            "total_seconds": round(self._total),
+            "label": self._label,
+        }
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            if self._paused_rem is not None:
+                return {
+                    "ok": True,
+                    "active": True,
+                    "paused": True,
+                    "remaining_seconds": round(self._paused_rem),
+                    "total_seconds": round(self._total),
+                    "label": self._label,
+                }
+            if not self._end:
+                return {"ok": True, "active": False}
+            rem = max(0.0, self._end - time.monotonic())
+            if rem <= 0:
+                return {"ok": True, "active": False}
+            return {
+                "ok": True,
+                "active": True,
+                "paused": False,
+                "remaining_seconds": round(rem),
+                "total_seconds": round(self._total),
+                "label": self._label,
+            }
 
     def _finish(self, label: str) -> None:
         with self._lock:
             self._timer = None
             self._end = 0.0
             self._start = 0.0
+            self._total = 0.0
+            self._paused_rem = None
         if self._on_done:
             self._on_done(label)
 
@@ -161,9 +270,11 @@ class TimerManager:
     def remaining(self) -> tuple[float, float] | None:
         """Return (remaining_seconds, total_seconds) or None if no timer is running."""
         with self._lock:
+            if self._paused_rem is not None:
+                return (self._paused_rem, max(1.0, self._total))
             if not self._end:
                 return None
-            total = self._end - self._start
+            total = self._total if self._total > 0 else (self._end - self._start)
             rem = self._end - time.monotonic()
             if rem <= 0 or total <= 0:
                 return None
@@ -290,6 +401,30 @@ class ToolExecutor:
             {
                 "name": "cancel_timer",
                 "description": "Cancel or turn off the currently running countdown timer and morph back to the normal orb. Call when the user says 'cancel timer', 'stop the timer', or 'turn off the timer'.",
+                "parameters": {"type": "OBJECT", "properties": {}},
+            },
+            {
+                "name": "adjust_timer",
+                "description": "Add (positive delta_seconds) or subtract (negative delta_seconds) time from the active or paused timer. E.g. 'add 2 minutes' -> +120, 'take off 30 seconds' -> -30.",
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": {"delta_seconds": {"type": "INTEGER"}},
+                    "required": ["delta_seconds"],
+                },
+            },
+            {
+                "name": "pause_timer",
+                "description": "Pause the active countdown timer.",
+                "parameters": {"type": "OBJECT", "properties": {}},
+            },
+            {
+                "name": "resume_timer",
+                "description": "Resume a paused countdown timer.",
+                "parameters": {"type": "OBJECT", "properties": {}},
+            },
+            {
+                "name": "get_timer_status",
+                "description": "Check how much time is left on the active or paused timer.",
                 "parameters": {"type": "OBJECT", "properties": {}},
             },
             {
@@ -646,6 +781,18 @@ class ToolExecutor:
     def _tool_cancel_timer(self) -> dict[str, Any]:
         cancelled = self.timers.cancel()
         return {"ok": True, "cancelled": cancelled}
+
+    def _tool_adjust_timer(self, delta_seconds: int) -> dict[str, Any]:
+        return self.timers.adjust(delta_seconds)
+
+    def _tool_pause_timer(self) -> dict[str, Any]:
+        return self.timers.pause()
+
+    def _tool_resume_timer(self) -> dict[str, Any]:
+        return self.timers.resume()
+
+    def _tool_get_timer_status(self) -> dict[str, Any]:
+        return self.timers.status()
 
     def _tool_add_note(self, text: str) -> dict[str, Any]:
         stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
