@@ -58,6 +58,8 @@ class GeminiLiveEngine:
         self._out_q: queue.Queue[bytes] = queue.Queue()
         self._speaking = False
         self._speak_end_at = 0.0
+        self._barge_open_until = 0.0
+        self._barge_hits = 0
         self._last_activity = time.monotonic()
         self._tools = ToolExecutor(
             timers=self._timers,
@@ -172,6 +174,7 @@ class GeminiLiveEngine:
         out_rate = int(audio_cfg.get("output_sample_rate", 24000))
         chunk_ms = int(audio_cfg.get("chunk_ms", 40))
         echo_guard = bool(audio_cfg.get("echo_guard", True))
+        barge_in_threshold = float(audio_cfg.get("barge_in_threshold", 0.32))
         idle_timeout_s = float(audio_cfg.get("idle_timeout_s", 45))
         in_block = max(256, int(in_rate * chunk_ms / 1000))
         self._last_activity = time.monotonic()
@@ -203,18 +206,31 @@ class GeminiLiveEngine:
         def mic_callback(indata: np.ndarray, frames: int, time_info: Any, status: Any) -> None:
             if self._muted or not self._active:
                 return
-            if echo_guard and (
-                self._speaking
-                or not self._out_q.empty()
-                or time.monotonic() < self._speak_end_at
-            ):
-                return
             pcm = indata.tobytes()
             level = _rms_norm(pcm)
-            if not self._speaking:
+            now = time.monotonic()
+            in_playback = (
+                self._speaking
+                or not self._out_q.empty()
+                or now < self._speak_end_at
+            )
+            if echo_guard and in_playback:
+                if level >= barge_in_threshold:
+                    self._barge_hits += 1
+                    if self._barge_hits >= 2:
+                        if now >= self._barge_open_until:
+                            log.info("Barge-in gate opened (level=%.2f)", level)
+                        self._barge_open_until = now + 1.6
+                        self._last_activity = now
+                else:
+                    self._barge_hits = 0
+                if now >= self._barge_open_until:
+                    return
+            else:
+                self._barge_hits = 0
                 self._on_level(level)
                 if level > 0.04:
-                    self._last_activity = time.monotonic()
+                    self._last_activity = now
             try:
                 loop.call_soon_threadsafe(in_queue.put_nowait, pcm)
             except asyncio.QueueFull:

@@ -38,9 +38,11 @@ audio:
   input_sample_rate: 16000
   output_sample_rate: 24000
   chunk_ms: 40
-  # Stops laptop speaker echo from cutting AAKI off mid-sentence.
-  # Keep false for natural barge-in (talk over AAKI to interrupt it).
-  echo_guard: false
+  # Smart barge-in: blocks quiet laptop speaker echo while AAKI talks,
+  # but opens the mic instantly when your voice crosses barge_in_threshold (0.0–1.0).
+  # Lower if it's hard to interrupt you; raise if speaker echo still cuts AAKI off.
+  echo_guard: true
+  barge_in_threshold: 0.32
   # Seconds of silence before a live session closes and returns to idle + wake word.
   idle_timeout_s: 15
 
