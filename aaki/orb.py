@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from typing import Any, Callable
 
@@ -43,7 +44,8 @@ class OrbWidget(QWidget):
         on_toggle_vision: Callable[[bool], None],
         get_timer_progress: Callable[[], float | None],
         get_timer_remaining: Callable[[], tuple[float, float] | None],
-        on_quit: Callable[[], None],
+        get_timer_meta: Callable[[], tuple[bool, str, float]] | None = None,
+        on_quit: Callable[[], None] = lambda: None,
     ) -> None:
         super().__init__()
         self._cfg = cfg
@@ -56,6 +58,7 @@ class OrbWidget(QWidget):
         self._on_toggle_vision = on_toggle_vision
         self._get_timer_progress = get_timer_progress
         self._get_timer_remaining = get_timer_remaining
+        self._get_timer_meta = get_timer_meta or (lambda: (False, "", 0.0))
         self._on_quit = on_quit
 
         orb_cfg = cfg.get("orb", {}) or {}
@@ -381,11 +384,31 @@ class OrbWidget(QWidget):
         if tm > 0.005:
             t_info = self._get_timer_remaining()
             rem_s, tot_s = t_info if t_info else (0.0, self._last_timer_total)
+            paused, ev_kind, ev_at = self._get_timer_meta()
+            age = time.monotonic() - ev_at if ev_at > 0.0 else 99.0
+            impulse = 0.0
+            flash_amt = 0.0
+            if 0.0 <= age < 0.75:
+                # Damped elastic spring recoil + flash on +time / -time / resume
+                decay = (1.0 - age / 0.75) ** 2.0
+                if ev_kind == "add":
+                    impulse = math.cos(age * 16.0) * decay * 1.15
+                    flash_amt = decay
+                elif ev_kind == "sub":
+                    impulse = -math.cos(age * 18.0) * decay * 0.92
+                    flash_amt = decay
+                elif ev_kind == "resume":
+                    impulse = math.cos(age * 14.0) * decay * 0.65
+                    flash_amt = decay * 0.75
             f_timer = self._timer_shader.render_rgba(
                 remaining_s=rem_s,
                 total_s=tot_s,
                 t_wall=self._t_wall,
                 level=self._smooth_level,
+                paused=paused,
+                impulse=impulse,
+                flash_kind=ev_kind,
+                flash_amt=flash_amt,
             )
             if tm >= 0.995:
                 frame = f_timer

@@ -118,6 +118,17 @@ class TimerManager:
         self._paused_rem: float | None = None
         self._timer: threading.Timer | None = None
         self._on_done = on_done
+        self._last_event_kind = ""
+        self._last_event_at = 0.0
+
+    def is_paused(self) -> bool:
+        with self._lock:
+            return self._paused_rem is not None
+
+    def last_event(self) -> tuple[str, float]:
+        """Return (event_kind, monotonic_timestamp) for visual recoil impulses."""
+        with self._lock:
+            return (self._last_event_kind, self._last_event_at)
 
     def start(self, seconds: int, label: str = "Timer") -> None:
         seconds = max(1, int(seconds))
@@ -160,6 +171,8 @@ class TimerManager:
                 self._timer = None
             self._paused_rem = rem
             self._end = 0.0
+            self._last_event_kind = "pause"
+            self._last_event_at = time.monotonic()
             return {"ok": True, "paused": True, "remaining_seconds": round(rem), "label": self._label}
 
     def resume(self) -> dict[str, Any]:
@@ -169,6 +182,8 @@ class TimerManager:
             rem = max(0.5, self._paused_rem)
             self._paused_rem = None
             self._end = time.monotonic() + rem
+            self._last_event_kind = "resume"
+            self._last_event_at = time.monotonic()
             t = threading.Timer(rem, self._finish, args=(self._label,))
             t.daemon = True
             self._timer = t
@@ -179,6 +194,8 @@ class TimerManager:
         """Add (positive) or subtract (negative) seconds from the active or paused timer."""
         delta = float(int(delta_seconds))
         with self._lock:
+            self._last_event_kind = "add" if delta >= 0 else "sub"
+            self._last_event_at = time.monotonic()
             if self._paused_rem is not None:
                 new_rem = max(1.0, self._paused_rem + delta)
                 self._paused_rem = new_rem

@@ -114,6 +114,7 @@ def main() -> int:
         on_toggle_vision=engine.set_vision_mode,
         get_timer_progress=timers.progress,
         get_timer_remaining=timers.remaining,
+        get_timer_meta=lambda: (timers.is_paused(), *timers.last_event()),
         on_quit=quit_app,
     )
     orb_ref.append(orb)
