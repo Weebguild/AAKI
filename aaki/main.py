@@ -54,12 +54,17 @@ def main() -> int:
         if orb_ref:
             orb_ref[0].pin_changed.emit(pinned)
 
+    def on_hide_now() -> None:
+        if orb_ref:
+            orb_ref[0].hide_requested.emit()
+
     engine = GeminiLiveEngine(
         on_state=on_state,
         on_level=on_level,
         timers=timers,
         reminders=reminders,
         on_pin_change=on_pin_change,
+        on_hide_now=on_hide_now,
     )
 
     hk_cfg = cfg.get("hotkeys", {}) or {}

@@ -23,6 +23,7 @@ class OrbWidget(QWidget):
     wake_detected = Signal()
     timer_finished = Signal(str)
     pin_changed = Signal(bool)
+    hide_requested = Signal()
 
     def __init__(
         self,
@@ -106,6 +107,7 @@ class OrbWidget(QWidget):
         self.wake_detected.connect(self._on_wake_show)
         self.timer_finished.connect(self._on_timer_done)
         self.pin_changed.connect(self.set_pinned)
+        self.hide_requested.connect(self.hide_now)
 
         self._anim = QTimer(self)
         self._anim.timeout.connect(self._tick)
@@ -163,6 +165,12 @@ class OrbWidget(QWidget):
             self.appear()
         elif self._state == "idle":
             self._idle_since = time.monotonic()
+
+    def hide_now(self) -> None:
+        """Unpin and dissolve immediately into the background."""
+        self._pinned = False
+        self._idle_since = None
+        self.dissolve()
 
     def is_pinned(self) -> bool:
         return self._pinned

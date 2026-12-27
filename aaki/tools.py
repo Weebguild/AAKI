@@ -159,12 +159,14 @@ class ToolExecutor:
         on_screen_request: Callable[[], None] | None = None,
         on_sleep_request: Callable[[], None] | None = None,
         on_pin_change: Callable[[bool], None] | None = None,
+        on_hide_now: Callable[[], None] | None = None,
     ) -> None:
         self.timers = timers
         self.reminders = reminders
         self.on_screen_request = on_screen_request
         self.on_sleep_request = on_sleep_request
         self.on_pin_change = on_pin_change
+        self.on_hide_now = on_hide_now
 
     def declarations(self) -> list[dict[str, Any]]:
         return [
@@ -470,7 +472,7 @@ class ToolExecutor:
             },
             {
                 "name": "allow_auto_hide",
-                "description": "Unpin the AAKI orb so it smoothly dissolves back into the background a few seconds after going idle. Call when the user says 'you can hide now' or 'go back to background'.",
+                "description": "Unpin the AAKI orb, end the active voice session, and immediately dissolve the orb into the background. Call whenever the user says 'disappear', 'hide', 'go away', 'vanish', 'you can hide now', or 'go back to background'.",
                 "parameters": {"type": "OBJECT", "properties": {}},
             },
         ]
@@ -882,4 +884,12 @@ class ToolExecutor:
     def _tool_allow_auto_hide(self) -> dict[str, Any]:
         if self.on_pin_change:
             self.on_pin_change(False)
-        return {"ok": True, "pinned": False, "note": "Orb will auto-hide after returning to idle."}
+
+        def _vanish() -> None:
+            if self.on_sleep_request:
+                self.on_sleep_request()
+            if self.on_hide_now:
+                self.on_hide_now()
+
+        threading.Timer(0.95, _vanish).start()
+        return {"ok": True, "pinned": False, "note": "Dissolving into background immediately after brief reply."}

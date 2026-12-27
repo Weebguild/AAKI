@@ -27,8 +27,8 @@
                            returning to idle (0% UI CPU while hidden!) and
                            surfaces right back when you say "AAKI", press
                            Ctrl + Space, or click the system tray icon.
-                           Say "stay on screen" to pin it, or "you can hide
-                           now" to re-enable auto-hide.
+                           Say "stay on screen" to pin it, or "disappear" /
+                           "go away" to end the chat and vanish immediately.
 - Multi-turn chat:         Stay talking naturally—AAKI keeps the live
                            conversation open until 15 seconds of silence.
 - Return to idle early:    Say "bye", "thanks, that's all", or "go to sleep"

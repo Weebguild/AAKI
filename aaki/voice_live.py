@@ -42,12 +42,14 @@ class GeminiLiveEngine:
         timers: TimerManager,
         reminders: ReminderManager | None = None,
         on_pin_change: Callable[[bool], None] | None = None,
+        on_hide_now: Callable[[], None] | None = None,
     ) -> None:
         self._on_state = on_state
         self._on_level = on_level
         self._timers = timers
         self._reminders = reminders
         self._on_pin_change = on_pin_change
+        self._on_hide_now = on_hide_now
 
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
@@ -69,6 +71,7 @@ class GeminiLiveEngine:
             on_screen_request=self.send_screen,
             on_sleep_request=self.stop_session,
             on_pin_change=self._on_pin_change,
+            on_hide_now=self._on_hide_now,
         )
 
     @property
