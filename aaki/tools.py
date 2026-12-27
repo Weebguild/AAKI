@@ -321,429 +321,48 @@ class ToolExecutor:
         self.on_vision_change = on_vision_change
 
     def declarations(self) -> list[dict[str, Any]]:
+        """Compact consolidated tool schema (40 lean tools, zero lost functionality)."""
         return [
-            {
-                "name": "open_app",
-                "description": "Open a Windows application by name (e.g. Chrome, Notepad, VS Code, Calculator, Explorer, Spotify, Settings).",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"app_name": {"type": "STRING"}},
-                    "required": ["app_name"],
-                },
-            },
-            {
-                "name": "open_url",
-                "description": "Open a website URL in the default browser.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"url": {"type": "STRING"}},
-                    "required": ["url"],
-                },
-            },
-            {
-                "name": "set_volume",
-                "description": "Adjust Windows system volume: set mute/unmute, or nudge up/down, or approximate a target level 0-100.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "action": {
-                            "type": "STRING",
-                            "description": "One of: up, down, mute, level",
-                        },
-                        "level": {
-                            "type": "INTEGER",
-                            "description": "Optional target level 0-100 when action is level.",
-                        },
-                    },
-                    "required": ["action"],
-                },
-            },
-            {
-                "name": "media_control",
-                "description": "Control media playback: play, pause, next, or previous.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "action": {
-                            "type": "STRING",
-                            "description": "One of: play, pause, next, previous",
-                        }
-                    },
-                    "required": ["action"],
-                },
-            },
-            {
-                "name": "lock_pc",
-                "description": "Lock the Windows workstation. Only call after the user confirms.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "get_system_status",
-                "description": "Get CPU, RAM, battery status, and currently active window title.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "get_weather",
-                "description": "Get current weather for a city (defaults to the user's configured city).",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"city": {"type": "STRING"}},
-                },
-            },
-            {
-                "name": "get_clipboard",
-                "description": "Read the current text in the Windows clipboard.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "set_clipboard",
-                "description": "Copy text to the Windows clipboard.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"text": {"type": "STRING"}},
-                    "required": ["text"],
-                },
-            },
-            {
-                "name": "set_timer",
-                "description": "Start a countdown timer (shows the fisheye chromatic glass timer inside the orb).",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "seconds": {"type": "INTEGER"},
-                        "label": {"type": "STRING"},
-                    },
-                    "required": ["seconds"],
-                },
-            },
-            {
-                "name": "cancel_timer",
-                "description": "Cancel or turn off the currently running countdown timer and morph back to the normal orb. Call when the user says 'cancel timer', 'stop the timer', or 'turn off the timer'.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "adjust_timer",
-                "description": "Add (positive delta_seconds) or subtract (negative delta_seconds) time from the active or paused timer. E.g. 'add 2 minutes' -> +120, 'take off 30 seconds' -> -30.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"delta_seconds": {"type": "INTEGER"}},
-                    "required": ["delta_seconds"],
-                },
-            },
-            {
-                "name": "pause_timer",
-                "description": "Pause the active countdown timer.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "resume_timer",
-                "description": "Resume a paused countdown timer.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "get_timer_status",
-                "description": "Check how much time is left on the active or paused timer.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "add_note",
-                "description": "Append a quick note with timestamp to the local notes.md file.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"text": {"type": "STRING"}},
-                    "required": ["text"],
-                },
-            },
-            {
-                "name": "remember",
-                "description": "Save a persistent personal fact or preference into local memory.json.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"fact": {"type": "STRING"}},
-                    "required": ["fact"],
-                },
-            },
-            {
-                "name": "forget",
-                "description": "Remove matching facts from local memory.json.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"query": {"type": "STRING"}},
-                    "required": ["query"],
-                },
-            },
-            {
-                "name": "run_routine",
-                "description": "Run a custom voice routine defined in routines.yaml (e.g. 'focus mode', 'wind down', 'morning brief').",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"name": {"type": "STRING"}},
-                    "required": ["name"],
-                },
-            },
-            {
-                "name": "look_at_screen",
-                "description": "Capture the user's current screen and send it to the live session so you can see and describe what's on it.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "get_aaki_diagnostics",
-                "description": "Inspect AAKI's own health: config, API key presence (never its value), wake-word model status, memory/routine counts, and recent warnings/errors from aaki.log.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "go_to_sleep",
-                "description": "End the active live voice session and return AAKI to idle mode (listening for the wake word or hotkey again). Call when the user says goodbye, stop listening, or go to sleep.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "web_search",
-                "description": "Search the live web using DuckDuckGo for news, facts, docs, prices, sports scores, or troubleshooting.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "query": {"type": "STRING"},
-                        "max_results": {"type": "INTEGER"},
-                    },
-                    "required": ["query"],
-                },
-            },
-            {
-                "name": "fetch_url",
-                "description": "Fetch a webpage URL and return its readable plain text (truncated).",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"url": {"type": "STRING"}},
-                    "required": ["url"],
-                },
-            },
-            {
-                "name": "set_brightness",
-                "description": "Set laptop screen brightness (0 to 100).",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"level": {"type": "INTEGER"}},
-                    "required": ["level"],
-                },
-            },
-            {
-                "name": "close_app",
-                "description": "Close a running Windows app by process name (e.g. spotify, notepad, chrome). Ask the user for brief confirmation before closing unsaved work.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"app_name": {"type": "STRING"}},
-                    "required": ["app_name"],
-                },
-            },
-            {
-                "name": "minimize_all",
-                "description": "Toggle show desktop (minimize all open windows).",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "switch_window",
-                "description": "Bring an open window matching the given title fragment to the foreground.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"title": {"type": "STRING"}},
-                    "required": ["title"],
-                },
-            },
-            {
-                "name": "take_screenshot",
-                "description": "Save a PNG screenshot of the primary screen to Pictures/AAKI.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "open_folder",
-                "description": "Open a common folder (downloads, documents, desktop, pictures, home, aaki) or an explicit folder path in File Explorer.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"folder": {"type": "STRING"}},
-                    "required": ["folder"],
-                },
-            },
-            {
-                "name": "search_files",
-                "description": "Search for files by partial name inside Downloads, Documents, Desktop, or an explicit folder.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "query": {"type": "STRING"},
-                        "folder": {"type": "STRING"},
-                    },
-                    "required": ["query"],
-                },
-            },
-            {
-                "name": "read_local_file",
-                "description": "Read a local text/code/markdown file (first ~4000 chars) so you can summarize or explain it.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"path": {"type": "STRING"}},
-                    "required": ["path"],
-                },
-            },
-            {
-                "name": "set_reminder",
-                "description": "Save a persistent reminder for a specific local date/time (ISO format like '2026-12-27T23:00'). Survives restarts.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "text": {"type": "STRING"},
-                        "due_iso": {"type": "STRING"},
-                    },
-                    "required": ["text", "due_iso"],
-                },
-            },
-            {
-                "name": "list_reminders",
-                "description": "List all upcoming saved reminders.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "delete_reminder",
-                "description": "Delete a saved reminder by id or matching text.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"query": {"type": "STRING"}},
-                    "required": ["query"],
-                },
-            },
-            {
-                "name": "check_inbox",
-                "description": "Check the user's Gmail inbox for recent or unread emails (read-only).",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "limit": {"type": "INTEGER"},
-                        "unread_only": {"type": "BOOLEAN"},
-                    },
-                },
-            },
-            {
-                "name": "search_emails",
-                "description": "Search Gmail inbox by sender or subject.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "query": {"type": "STRING"},
-                        "limit": {"type": "INTEGER"},
-                    },
-                    "required": ["query"],
-                },
-            },
-            {
-                "name": "draft_email",
-                "description": "Save a draft email in Gmail Drafts (never sends automatically).",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "to": {"type": "STRING"},
-                        "subject": {"type": "STRING"},
-                        "body": {"type": "STRING"},
-                    },
-                    "required": ["to", "subject", "body"],
-                },
-            },
-            {
-                "name": "stay_on_screen",
-                "description": "Pin the AAKI orb so it stays visible on screen instead of auto-hiding after returning to idle. Call when the user says 'stay on screen', 'don't disappear', or 'pin yourself'.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "allow_auto_hide",
-                "description": "Unpin the AAKI orb, end the active voice session, and immediately dissolve the orb into the background. Call whenever the user says 'disappear', 'hide', 'go away', 'vanish', 'you can hide now', or 'go back to background'.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "enter_vision_mode",
-                "description": "Switch AAKI into live Vision Mode (magnetic lens eye shader) and watch the user's screen continuously by sending periodic screen snapshots. Call when the user says 'watch my screen', 'switch to vision mode', 'enter vision mode', 'eye mode', or 'keep looking at my screen'.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "exit_vision_mode",
-                "description": "Exit Vision Mode and morph smoothly back to the normal liquid-chrome orb. Call when the user says 'stop watching my screen', 'exit vision mode', 'leave vision mode', or 'back to normal mode'.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
-            {
-                "name": "paste_text",
-                "description": "Copy text to the clipboard and paste it into the currently focused window via Ctrl+V.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"text": {"type": "STRING"}},
-                    "required": ["text"],
-                },
-            },
-            {
-                "name": "search_youtube",
-                "description": "Open YouTube directly to a search query.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"query": {"type": "STRING"}},
-                    "required": ["query"],
-                },
-            },
-            {
-                "name": "snap_window",
-                "description": "Snap an open window to left, right, maximize, minimize, or center on the primary monitor.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "title": {"type": "STRING"},
-                        "position": {"type": "STRING", "description": "One of: left, right, maximize, minimize, center"},
-                    },
-                    "required": ["title", "position"],
-                },
-            },
-            {
-                "name": "open_project",
-                "description": "Open a local project/repo folder in VS Code by name (e.g. AAKI, portfolio) or path.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"name": {"type": "STRING"}},
-                    "required": ["name"],
-                },
-            },
-            {
-                "name": "git_status",
-                "description": "Get branch, changed files, and last commit of a local git repo.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"name": {"type": "STRING"}},
-                    "required": ["name"],
-                },
-            },
-            {
-                "name": "open_system_toggle",
-                "description": "Open a Windows quick-settings page: bluetooth, wifi, night_light, dnd, battery, display, sound, or power.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"setting": {"type": "STRING"}},
-                    "required": ["setting"],
-                },
-            },
-            {
-                "name": "top_processes",
-                "description": "List the top 5 running processes by RAM or CPU usage.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"by": {"type": "STRING", "description": "ram or cpu"}},
-                },
-            },
-            {
-                "name": "organize_downloads",
-                "description": "Sort files in Downloads into category subfolders. Use dry_run=true first to preview before moving.",
-                "parameters": {
-                    "type": "OBJECT",
-                    "properties": {"dry_run": {"type": "BOOLEAN"}},
-                },
-            },
-            {
-                "name": "sleep_pc",
-                "description": "Put the Windows PC to sleep. Only call after the user confirms.",
-                "parameters": {"type": "OBJECT", "properties": {}},
-            },
+            {"name": "open_app", "description": "Open a Windows app by name (Chrome, Notepad, VS Code, Calculator, Explorer, Spotify, Settings).", "parameters": {"type": "OBJECT", "properties": {"app_name": {"type": "STRING"}}, "required": ["app_name"]}},
+            {"name": "close_app", "description": "Close a running Windows app by process name. Confirm before unsaved work.", "parameters": {"type": "OBJECT", "properties": {"app_name": {"type": "STRING"}}, "required": ["app_name"]}},
+            {"name": "open_url", "description": "Open a website URL in the default browser.", "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}},
+            {"name": "search_youtube", "description": "Open YouTube directly to a search query.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]}},
+            {"name": "snap_window", "description": "Control windows: focus, left, right, maximize, minimize, center, or show_desktop.", "parameters": {"type": "OBJECT", "properties": {"position": {"type": "STRING"}, "title": {"type": "STRING"}}, "required": ["position"]}},
+            {"name": "set_volume", "description": "Adjust Windows volume: up, down, mute, or level (0-100).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "level": {"type": "INTEGER"}}, "required": ["action"]}},
+            {"name": "set_brightness", "description": "Set laptop screen brightness (0-100).", "parameters": {"type": "OBJECT", "properties": {"level": {"type": "INTEGER"}}, "required": ["level"]}},
+            {"name": "media_control", "description": "Control media playback: play, pause, next, or previous.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}}, "required": ["action"]}},
+            {"name": "open_system_toggle", "description": "Open Windows quick settings: bluetooth, wifi, night_light, dnd, battery, display, sound, or power.", "parameters": {"type": "OBJECT", "properties": {"setting": {"type": "STRING"}}, "required": ["setting"]}},
+            {"name": "get_system_status", "description": "Get CPU, RAM, battery status, and active window title.", "parameters": {"type": "OBJECT", "properties": {}}},
+            {"name": "top_processes", "description": "List top 5 running processes by ram or cpu.", "parameters": {"type": "OBJECT", "properties": {"by": {"type": "STRING"}}}},
+            {"name": "lock_pc", "description": "Lock the Windows PC (confirm first).", "parameters": {"type": "OBJECT", "properties": {}}},
+            {"name": "sleep_pc", "description": "Put the Windows PC to sleep (confirm first).", "parameters": {"type": "OBJECT", "properties": {}}},
+            {"name": "get_weather", "description": "Get current weather for a city (defaults to configured city).", "parameters": {"type": "OBJECT", "properties": {"city": {"type": "STRING"}}}},
+            {"name": "web_search", "description": "Search the live web using DuckDuckGo.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "max_results": {"type": "INTEGER"}}, "required": ["query"]}},
+            {"name": "fetch_url", "description": "Fetch a webpage URL and return readable plain text.", "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}},
+            {"name": "get_clipboard", "description": "Read current text from the Windows clipboard.", "parameters": {"type": "OBJECT", "properties": {}}},
+            {"name": "clipboard_write", "description": "Copy text to clipboard; set auto_paste=true to also press Ctrl+V into the active window.", "parameters": {"type": "OBJECT", "properties": {"text": {"type": "STRING"}, "auto_paste": {"type": "BOOLEAN"}}, "required": ["text"]}},
+            {"name": "open_folder", "description": "Open a folder (downloads, documents, desktop, pictures, home, aaki, scratch, or path).", "parameters": {"type": "OBJECT", "properties": {"folder": {"type": "STRING"}}, "required": ["folder"]}},
+            {"name": "search_files", "description": "Search files by partial name in a folder (default downloads).", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "folder": {"type": "STRING"}}, "required": ["query"]}},
+            {"name": "read_local_file", "description": "Read a local text/code/markdown file (first ~4000 chars).", "parameters": {"type": "OBJECT", "properties": {"path": {"type": "STRING"}}, "required": ["path"]}},
+            {"name": "organize_downloads", "description": "Sort Downloads into category subfolders. Use dry_run=true first to preview.", "parameters": {"type": "OBJECT", "properties": {"dry_run": {"type": "BOOLEAN"}}}},
+            {"name": "open_project", "description": "Open a local project/repo folder in VS Code by name or path.", "parameters": {"type": "OBJECT", "properties": {"name": {"type": "STRING"}}, "required": ["name"]}},
+            {"name": "git_status", "description": "Get branch, changed files, and last commit of a local git repo.", "parameters": {"type": "OBJECT", "properties": {"name": {"type": "STRING"}}, "required": ["name"]}},
+            {"name": "take_screenshot", "description": "Save a PNG screenshot of the primary screen to Pictures/AAKI.", "parameters": {"type": "OBJECT", "properties": {}}},
+            {"name": "look_at_screen", "description": "Capture current screen and send it to the live session.", "parameters": {"type": "OBJECT", "properties": {}}},
+            {"name": "vision_mode", "description": "Enable/disable continuous Vision Mode (magnetic-lens eye shader + periodic snapshots).", "parameters": {"type": "OBJECT", "properties": {"enabled": {"type": "BOOLEAN"}}, "required": ["enabled"]}},
+            {"name": "set_timer", "description": "Start a countdown timer (crystal-sphere refraction inside the orb).", "parameters": {"type": "OBJECT", "properties": {"seconds": {"type": "INTEGER"}, "label": {"type": "STRING"}}, "required": ["seconds"]}},
+            {"name": "adjust_timer", "description": "Add (+) or subtract (-) seconds on the active/paused timer.", "parameters": {"type": "OBJECT", "properties": {"delta_seconds": {"type": "INTEGER"}}, "required": ["delta_seconds"]}},
+            {"name": "control_timer", "description": "Control the active timer: pause, resume, cancel, or status.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}}, "required": ["action"]}},
+            {"name": "reminder", "description": "Manage persistent reminders (survive restarts): set, list, or delete.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "text": {"type": "STRING"}, "due_iso": {"type": "STRING"}, "query": {"type": "STRING"}}, "required": ["action"]}},
+            {"name": "add_note", "description": "Append a timestamped quick note to notes.md.", "parameters": {"type": "OBJECT", "properties": {"text": {"type": "STRING"}}, "required": ["text"]}},
+            {"name": "memory", "description": "Save (add) or remove (remove) a persistent personal fact in memory.json.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "text": {"type": "STRING"}}, "required": ["action", "text"]}},
+            {"name": "run_routine", "description": "Run a custom macro from routines.yaml (focus mode, wind down, morning brief).", "parameters": {"type": "OBJECT", "properties": {"name": {"type": "STRING"}}, "required": ["name"]}},
+            {"name": "check_inbox", "description": "Check Gmail inbox for recent/unread emails (read-only).", "parameters": {"type": "OBJECT", "properties": {"limit": {"type": "INTEGER"}, "unread_only": {"type": "BOOLEAN"}}}},
+            {"name": "search_emails", "description": "Search Gmail inbox by sender or subject.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "limit": {"type": "INTEGER"}}, "required": ["query"]}},
+            {"name": "draft_email", "description": "Save a draft email in Gmail Drafts (never sends automatically).", "parameters": {"type": "OBJECT", "properties": {"to": {"type": "STRING"}, "subject": {"type": "STRING"}, "body": {"type": "STRING"}}, "required": ["to", "subject", "body"]}},
+            {"name": "orb_visibility", "description": "pin (stay visible) or hide (end chat & dissolve immediately on disappear/vanish/go away).", "parameters": {"type": "OBJECT", "properties": {"mode": {"type": "STRING"}}, "required": ["mode"]}},
+            {"name": "get_aaki_diagnostics", "description": "Inspect AAKI's health: config, API key count, Gmail status, wake-word model, and logs.", "parameters": {"type": "OBJECT", "properties": {}}},
+            {"name": "go_to_sleep", "description": "End voice session and return to idle after reply (on bye/stop listening).", "parameters": {"type": "OBJECT", "properties": {}}},
         ]
 
     def execute(self, name: str, args: dict[str, Any] | None) -> dict[str, Any]:
@@ -1246,12 +865,18 @@ class ToolExecutor:
         webbrowser.open(url)
         return {"ok": True, "url": url}
 
-    def _tool_snap_window(self, title: str, position: str) -> dict[str, Any]:
+    def _tool_snap_window(self, position: str, title: str = "") -> dict[str, Any]:
+        pos = position.strip().lower()
+        if pos in ("show_desktop", "minimize_all"):
+            return self._tool_minimize_all()
+        if not title:
+            return {"ok": False, "error": "Provide a window title."}
+        if pos == "focus":
+            return self._tool_switch_window(title)
         hwnd, full_title = self._find_window_hwnd(title)
         if not hwnd:
             return {"ok": False, "error": f"No visible window matching: {title}"}
         user32 = ctypes.windll.user32
-        pos = position.strip().lower()
         if pos == "maximize":
             user32.ShowWindow(hwnd, 3)  # SW_MAXIMIZE
         elif pos == "minimize":
@@ -1384,3 +1009,47 @@ class ToolExecutor:
     def _tool_sleep_pc(self) -> dict[str, Any]:
         subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"])
         return {"ok": True, "sleeping": True}
+
+    def _tool_clipboard_write(self, text: str, auto_paste: bool = False) -> dict[str, Any]:
+        return self._tool_paste_text(text) if auto_paste else self._tool_set_clipboard(text)
+
+    def _tool_control_timer(self, action: str) -> dict[str, Any]:
+        act = action.strip().lower()
+        if act == "pause":
+            return self._tool_pause_timer()
+        if act == "resume":
+            return self._tool_resume_timer()
+        if act in ("cancel", "stop", "off", "clear"):
+            return self._tool_cancel_timer()
+        if act == "status":
+            return self._tool_get_timer_status()
+        return {"ok": False, "error": f"Unknown timer action: {action}"}
+
+    def _tool_memory(self, action: str, text: str) -> dict[str, Any]:
+        act = action.strip().lower()
+        if act in ("add", "remember", "save"):
+            return self._tool_remember(text)
+        if act in ("remove", "forget", "delete"):
+            return self._tool_forget(text)
+        return {"ok": False, "error": f"Unknown memory action: {action}"}
+
+    def _tool_reminder(self, action: str, text: str = "", due_iso: str = "", query: str = "") -> dict[str, Any]:
+        act = action.strip().lower()
+        if act in ("set", "add", "create"):
+            return self._tool_set_reminder(text, due_iso)
+        if act == "list":
+            return self._tool_list_reminders()
+        if act in ("delete", "remove", "cancel"):
+            return self._tool_delete_reminder(query or text)
+        return {"ok": False, "error": f"Unknown reminder action: {action}"}
+
+    def _tool_vision_mode(self, enabled: bool) -> dict[str, Any]:
+        return self._tool_enter_vision_mode() if enabled else self._tool_exit_vision_mode()
+
+    def _tool_orb_visibility(self, mode: str) -> dict[str, Any]:
+        m = mode.strip().lower()
+        if m in ("pin", "stay", "show"):
+            return self._tool_stay_on_screen()
+        if m in ("hide", "disappear", "vanish", "auto"):
+            return self._tool_allow_auto_hide()
+        return {"ok": False, "error": f"Unknown visibility mode: {mode}"}

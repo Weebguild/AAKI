@@ -513,10 +513,12 @@ class GeminiLiveEngine:
                                 self._on_state("thinking", "Thinking...")
                                 responses = []
                                 _QUICK_TASKS = {
-                                    "set_timer", "cancel_timer", "adjust_timer", "pause_timer", "resume_timer",
-                                    "set_reminder", "delete_reminder", "open_app", "open_url", "close_app",
-                                    "switch_window", "minimize_all", "set_volume", "set_brightness",
-                                    "media_control", "lock_pc", "take_screenshot", "add_note", "open_folder",
+                                    "set_timer", "adjust_timer", "control_timer", "reminder",
+                                    "open_app", "open_url", "close_app", "snap_window",
+                                    "set_volume", "set_brightness", "media_control",
+                                    "lock_pc", "sleep_pc", "take_screenshot", "add_note",
+                                    "open_folder", "open_project", "clipboard_write",
+                                    "search_youtube", "open_system_toggle",
                                 }
                                 for fc in tc.function_calls:
                                     if fc.name in _QUICK_TASKS and not self._vision_mode:
