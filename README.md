@@ -95,7 +95,7 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 - **Memory:** *"Remember that..."* / *"Forget..."* (stored locally in `memory.json`)
 - **Notes:** *"Note: ..."* (appended with timestamp to `notes.md`)
 - **Timers (full control):** *"Set a 5-minute timer"*, *"Add 2 minutes"*, *"Take off 30 seconds"*, *"Pause / resume timer"*, *"How much time is left?"*, *"Cancel timer"* — fisheye chromatic glass-lens countdown with curved neighboring digits, RGB refraction, golden bloom, and custom `timer_complete.mp3` alert at `0` (sound also used for reminders)
-- **Reminders:** *"Remind me at 9 PM to..."* (persistent across restarts in `reminders.json`)
+- **Reminders (full suite):** *"Remind me at 9 PM to..."*, *"Every weekday at 9 AM stretch"*, *"Drink water every 2 hours (high priority)"*, *"Snooze that for 15 minutes"*, *"Move my dentist reminder to Friday"*, *"Mark stretch done"*, *"What's due today?"*, *"Clear done reminders"* — supports recurrence (`daily`, `weekdays`, `weekends`, `weekly`, `monthly`, `hourly`, `every 2h/30m/3d`), snooze, edit/reschedule, priorities (`low`/`normal`/`high`), smart filters (`today`/`tomorrow`/`high`/`recurring`/`done`/`all`), completed history, missed catch-up on startup, Windows tray toast notifications, and `timer_complete.mp3` alert sound
 
 ### Custom Routines (`routines.yaml`)
 - *"Run focus mode"* → Volume 25 + opens YouTube lo-fi

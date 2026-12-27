@@ -330,6 +330,8 @@ class OrbWidget(QWidget):
         self._idle_since = time.monotonic()
         self._play_alert_sound()
         self.setToolTip(f"AAKI — {label} done!")
+        if self._tray is not None and label.startswith("Reminder:"):
+            self._tray.showMessage("AAKI Reminder", label[9:].strip(), QSystemTrayIcon.MessageIcon.Information, 6000)
 
     def _tick(self) -> None:
         now = time.monotonic()

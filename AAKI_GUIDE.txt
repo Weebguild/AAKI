@@ -133,9 +133,13 @@
   - Timer controls:  "Add 2 minutes" / "Take off 30 seconds" /
                      "Pause timer" / "Resume timer" /
                      "How much time is left?" / "Cancel timer"
-  - Reminders:       "Remind me at 9 PM to call Mom" (saved in reminders.json;
-                     survives restarts!)
-  - List / delete:   "What reminders do I have?" / "Delete the Mom reminder"
+  - Reminders:       "Remind me at 9 PM to call Mom", "Every weekday at 9 AM
+                     stretch", "Drink water every 2 hours (high priority)",
+                     "Snooze that for 15 minutes", "Move my dentist reminder
+                     to Friday", "Mark stretch done", "What's due today?",
+                     "Show completed reminders", "Clear done reminders"
+                     (saved in reminders.json; survives restarts with missed
+                     catch-up, Windows tray toast + timer_complete.mp3 sound)
 
 [CUSTOM ROUTINES (routines.yaml)]
   - "Run focus mode"    -> Volume 25 + opens YouTube lo-fi

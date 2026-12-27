@@ -349,7 +349,7 @@ class ToolExecutor:
             {"name": "set_timer", "description": "Start a countdown timer (crystal-sphere refraction inside the orb).", "parameters": {"type": "OBJECT", "properties": {"seconds": {"type": "INTEGER"}, "label": {"type": "STRING"}}, "required": ["seconds"]}},
             {"name": "adjust_timer", "description": "Add (+) or subtract (-) seconds on the active/paused timer.", "parameters": {"type": "OBJECT", "properties": {"delta_seconds": {"type": "INTEGER"}}, "required": ["delta_seconds"]}},
             {"name": "control_timer", "description": "Control the active timer: pause, resume, cancel, or status.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}}, "required": ["action"]}},
-            {"name": "reminder", "description": "Manage persistent reminders (survive restarts): set, list, or delete.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "text": {"type": "STRING"}, "due_iso": {"type": "STRING"}, "query": {"type": "STRING"}}, "required": ["action"]}},
+            {"name": "reminder", "description": "Manage persistent reminders (survive restarts, missed catch-up): set, list (query: today/tomorrow/high/recurring/done/all or keyword), update/edit, snooze (minutes), complete/done, or delete (query: id/text/done/all). Supports repeat (daily/weekdays/weekends/weekly/monthly/hourly/'every 2h'/'every 30m') and priority (low/normal/high).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "text": {"type": "STRING"}, "due_iso": {"type": "STRING"}, "query": {"type": "STRING"}, "repeat": {"type": "STRING"}, "priority": {"type": "STRING"}, "minutes": {"type": "INTEGER"}}, "required": ["action"]}},
             {"name": "add_note", "description": "Append a timestamped quick note to notes.md.", "parameters": {"type": "OBJECT", "properties": {"text": {"type": "STRING"}}, "required": ["text"]}},
             {"name": "memory", "description": "Save (add) or remove (remove) a persistent personal fact in memory.json.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "text": {"type": "STRING"}}, "required": ["action", "text"]}},
             {"name": "run_routine", "description": "Run a custom macro from routines.yaml (focus mode, wind down, morning brief).", "parameters": {"type": "OBJECT", "properties": {"name": {"type": "STRING"}}, "required": ["name"]}},
@@ -819,16 +819,16 @@ class ToolExecutor:
         text = p.read_text(encoding="utf-8", errors="replace")
         return {"ok": True, "path": str(p), "text": text[:4000]}
 
-    def _tool_set_reminder(self, text: str, due_iso: str) -> dict[str, Any]:
+    def _tool_set_reminder(self, text: str, due_iso: str, repeat: str = "", priority: str = "normal") -> dict[str, Any]:
         if not self.reminders:
             return {"ok": False, "error": "Reminder manager unavailable."}
-        item = self.reminders.add(text, due_iso)
+        item = self.reminders.add(text, due_iso, repeat=repeat, priority=priority)
         return {"ok": True, "reminder": item}
 
-    def _tool_list_reminders(self) -> dict[str, Any]:
+    def _tool_list_reminders(self, query: str = "") -> dict[str, Any]:
         if not self.reminders:
             return {"ok": True, "reminders": []}
-        return {"ok": True, "reminders": self.reminders.list_all()}
+        return {"ok": True, "reminders": self.reminders.list_all(query=query)}
 
     def _tool_delete_reminder(self, query: str) -> dict[str, Any]:
         if not self.reminders:
@@ -1099,13 +1099,39 @@ class ToolExecutor:
             return self._tool_forget(text)
         return {"ok": False, "error": f"Unknown memory action: {action}"}
 
-    def _tool_reminder(self, action: str, text: str = "", due_iso: str = "", query: str = "") -> dict[str, Any]:
+    def _tool_reminder(
+        self,
+        action: str,
+        text: str = "",
+        due_iso: str = "",
+        query: str = "",
+        repeat: str = "",
+        priority: str = "",
+        minutes: int = 10,
+    ) -> dict[str, Any]:
+        if not self.reminders:
+            return {"ok": False, "error": "Reminder manager unavailable."}
         act = action.strip().lower()
         if act in ("set", "add", "create"):
-            return self._tool_set_reminder(text, due_iso)
-        if act == "list":
-            return self._tool_list_reminders()
-        if act in ("delete", "remove", "cancel"):
+            return self._tool_set_reminder(text, due_iso, repeat=repeat, priority=priority or "normal")
+        if act in ("list", "show", "get"):
+            return self._tool_list_reminders(query=query or text)
+        if act in ("update", "edit", "reschedule", "modify"):
+            updated = self.reminders.update(query or text, text=text if query else "", due_iso=due_iso, repeat=repeat or None, priority=priority)
+            if not updated:
+                return {"ok": False, "error": f"No active reminder matched '{query or text}'."}
+            return {"ok": True, "reminder": updated}
+        if act in ("snooze", "delay", "postpone"):
+            snoozed = self.reminders.snooze(query=query or text, minutes=minutes)
+            if not snoozed:
+                return {"ok": False, "error": "No matching or recently fired reminder to snooze."}
+            return {"ok": True, "reminder": snoozed}
+        if act in ("complete", "done", "finish", "check"):
+            done = self.reminders.complete(query or text)
+            if not done:
+                return {"ok": False, "error": f"No active reminder matched '{query or text}'."}
+            return {"ok": True, "reminder": done}
+        if act in ("delete", "remove", "cancel", "clear"):
             return self._tool_delete_reminder(query or text)
         return {"ok": False, "error": f"Unknown reminder action: {action}"}
 
