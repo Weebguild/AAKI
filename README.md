@@ -50,7 +50,7 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 | **Speaking** | Peak fluid flex & vivid chromatic oil-slick boost synced to AAKI's voice |
 | **Muted** | Frozen matte gunmetal sphere, 0% color, diagonal brushed-silver lens slash |
 | **Error** | Symmetrical crimson/amber/gold solar-torus caustic with concentric loops, pulsing molten-gold rim & electric-cyan core spark |
-| **Appear / Disappear** | 3D oil-slick particle-lattice (`aaki/dissolve_shader.py`) in AAKI's obsidian-indigo, violet, cyan & pearl-silver accents that coalesces in on appear and scatters away on disappear |
+| **Appear / Disappear** | Liquid-chrome metaball split & merge (`aaki/dissolve_shader.py`): glossy obsidian oil-slick mercury droplets stretch liquid necks, pinch apart & evaporate on disappear — and fuse seamlessly back into one orb on appear |
 | **Vision Mode** | Separate magnetic-lens eye shader (`aaki/vision_shader.py`): fluid alien full-orb contour morphing synced to voice energy, morphing dark void pupil, domain-warped laminar flow lines, RGB chromatic aberration shockwaves |
 | **Timer Mode** | Scratch-built 5-band refractive crystal-sphere countdown (`aaki/timer_shader.py`): giant digit refracts & folds into concentric cobalt/cyan/yellow/red prism halos, physical spring reactions (+time cyan expand, -time amber compress, pause freeze, final-5s pulse) & golden bloom at `0` |
 

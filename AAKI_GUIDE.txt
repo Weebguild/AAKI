@@ -55,9 +55,10 @@
   - Error:       Symmetrical crimson/amber/gold solar-torus caustic
                  with concentric loops & electric-cyan core spark
   - Appear /
-    Disappear:   3D oil-slick particle-lattice sphere (aaki/dissolve_shader.py)
-                 in AAKI's obsidian-indigo, violet, cyan & pearl-silver accents
-                 that coalesces in on appear and scatters away on disappear
+    Disappear:   Liquid-chrome metaball split & merge (aaki/dissolve_shader.py):
+                 glossy obsidian oil-slick mercury droplets stretch liquid necks,
+                 pinch cleanly apart & evaporate on disappear — and reverse-fuse
+                 seamlessly back into one orb on appear
   - Vision Mode: Separate magnetic-lens shader (aaki/vision_shader.py)
                  with fluid alien full-orb contour morphing synced to voice
                  energy, morphing dark void pupil, domain-warped laminar flow

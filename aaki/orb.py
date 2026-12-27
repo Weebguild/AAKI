@@ -380,12 +380,11 @@ class OrbWidget(QWidget):
         if abs(self._timer_mix - tm_target) < 0.004:
             self._timer_mix = tm_target
 
-        # Update organic show / hide animation curve
+        # Update organic show / hide animation curve (liquid-chrome metaball merge/split)
         if self._vis_dir == 1:
             self._vis_elapsed += dt
-            dur = 0.78
+            dur = 0.85
             u = min(1.0, self._vis_elapsed / dur)
-            # Signature oil-slick particle coalesce in place (no boring slide-up!)
             self._vis = min(1.0, self._vis_start_val + (1.0 - self._vis_start_val) * u)
             self.move(self._base_pos)
             self.setWindowOpacity(1.0)
@@ -396,9 +395,8 @@ class OrbWidget(QWidget):
                 self.setWindowOpacity(1.0)
         elif self._vis_dir == -1:
             self._vis_elapsed += dt
-            dur = 0.95
+            dur = 0.92
             u = min(1.0, self._vis_elapsed / dur)
-            # Oil-slick cyan/violet/silver particle disintegration
             self._vis = max(0.0, 1.0 - u)
             self.setWindowOpacity(1.0)
             if u >= 1.0:
@@ -419,41 +417,47 @@ class OrbWidget(QWidget):
         vm = self._vision_mix
         tm = self._timer_mix
         previewing_dissolve = (
-            self._preview_state in ("disappear", "dissolve")
+            self._preview_state in ("appear", "disappear", "dissolve")
             and time.monotonic() < self._preview_until
         )
         if self._vis_dir in (1, -1) or previewing_dissolve:
             if previewing_dissolve:
-                # Cycle smoothly through restless mesh -> scattering -> reassembling during preview
+                # Cycle smoothly between split & merge during visual preview
                 u = (time.monotonic() - self._preview_start) / max(1.0, self._preview_dur)
-                prog = min(0.88, max(0.0, (u * 1.15) if u < 0.78 else (1.0 - u) * 3.5))
+                cyc = (u * 3.0) % 1.0
+                if self._preview_state == "appear":
+                    prog = max(0.0, 1.0 - cyc * 1.15)
+                else:
+                    prog = (cyc * 2.0) if cyc < 0.5 else (2.0 - cyc * 2.0)
+                    prog = min(0.96, max(0.0, prog))
                 frame = self._dissolve_shader.render_rgba(self._t_wall, progress=prog)
             elif self._vis_dir == 1:
-                # Appear: scattered oil-slick cyan/violet/silver particles coalesce into the orb
-                u = min(1.0, self._vis_elapsed / 0.78)
-                prog = max(0.0, (1.0 - u / 0.80)) * 0.94 if u < 0.80 else 0.0
-                f_part = self._dissolve_shader.render_rgba(self._t_wall, progress=prog)
-                if u > 0.56:
-                    mix = (u - 0.56) / 0.44
+                # Appear: glossy mercury droplets spiral in & fuse via smin into the live orb
+                u = min(1.0, self._vis_elapsed / 0.85)
+                prog = max(0.0, (1.0 - u / 0.88)) * 0.96 if u < 0.88 else 0.0
+                f_meta = self._dissolve_shader.render_rgba(self._t_wall, progress=prog)
+                if u > 0.72:
+                    mix = (u - 0.72) / 0.28
                     mix = mix * mix * (3.0 - 2.0 * mix)
                     f_orb = self._shader.render_rgba(
                         self._t, level=self._smooth_level, params=self._params, t_wall=self._t_wall
                     ).astype(np.float32)
-                    frame = np.clip((1.0 - mix) * f_part.astype(np.float32) + mix * f_orb, 0, 255).astype(np.uint8)
+                    frame = np.clip((1.0 - mix) * f_meta.astype(np.float32) + mix * f_orb, 0, 255).astype(np.uint8)
                 else:
-                    frame = f_part
+                    frame = f_meta
             else:
-                u = min(1.0, self._vis_elapsed / 0.95)
-                f_part = self._dissolve_shader.render_rgba(self._t_wall, progress=u)
-                if u < 0.28:
-                    # Smooth cross-shatter from solid orb into restless oil-slick particle mesh
-                    mix = u / 0.28
+                # Disappear: live orb hands off seamlessly, pinches into glossy droplets & evaporates
+                u = min(1.0, self._vis_elapsed / 0.92)
+                f_meta = self._dissolve_shader.render_rgba(self._t_wall, progress=u)
+                if u < 0.18:
+                    mix = u / 0.18
+                    mix = mix * mix * (3.0 - 2.0 * mix)
                     f_orb = self._shader.render_rgba(
                         self._t, level=self._smooth_level, params=self._params, t_wall=self._t_wall
                     ).astype(np.float32)
-                    frame = np.clip((1.0 - mix) * f_orb + mix * f_part.astype(np.float32), 0, 255).astype(np.uint8)
+                    frame = np.clip((1.0 - mix) * f_orb + mix * f_meta.astype(np.float32), 0, 255).astype(np.uint8)
                 else:
-                    frame = f_part
+                    frame = f_meta
         elif tm > 0.005:
             t_info = self._get_timer_remaining()
             if t_info:
