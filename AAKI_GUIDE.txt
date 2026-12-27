@@ -1,0 +1,131 @@
+========================================================================
+                       AAKI — PERSONAL VOICE GUIDE
+        Minimal Real-Time Floating Orb Assistant (Gemini Live)
+========================================================================
+
+1. STARTING & STOPPING
+----------------------
+- Start:   Double-click "Start AAKI.cmd" in the AAKI folder.
+- Quit:    Right-click the orb -> "Quit AAKI".
+- No HUD popup, no browser tab, no Node/Vite server. Just one orb.
+
+
+2. HOW TO TALK TO AAKI
+----------------------
+- Wake Word (Hands-free):  Say "AAKI" or "Hey AAKI".
+                           (Offline Vosk grammar listener, <1% CPU idle.)
+- Keyboard Shortcut:       Ctrl + Space          -> Start / stop voice
+                           Ctrl + Shift + Space  -> Start voice + share screen
+- Mouse:                   Left-click the orb    -> Start / stop voice
+                           Drag the orb          -> Move anywhere (saved)
+                           Right-click the orb   -> Menu (Mute, Wake Word
+                                                    On/Off, Edit Configs, Quit)
+
+- Multi-turn chat:         Stay talking naturally—AAKI keeps the live
+                           conversation open until 15 seconds of silence.
+- Return to idle early:    Say "bye", "thanks, that's all", or "go to sleep"
+                           (or click the orb / press Ctrl + Space).
+
+
+3. ORB COLOR MEANINGS
+---------------------
+  Blue   -> Idle (listening quietly for "AAKI" or hotkey)
+  Yellow -> Connecting to Gemini Live
+  Cyan   -> Listening to you
+  Green  -> Speaking
+  Slate  -> Mic muted
+  Red    -> Error (hover orb or ask "is something wrong with you?")
+  Arc    -> Radial amber ring around the orb = active countdown timer
+
+
+4. EVERYTHING AAKI CAN DO (33 TOOLS)
+------------------------------------
+
+[APPS & WINDOWS]
+  - Open apps:       "Open Chrome / VS Code / Spotify / Notepad / Calculator"
+  - Open websites:   "Open YouTube" / "Open github.com"
+  - Close apps:      "Close Spotify" (asks before unsaved work)
+  - Switch window:   "Switch to Chrome"
+  - Show desktop:    "Minimize everything"
+  - Lock PC:         "Lock my PC" (asks confirmation first)
+
+[SOUND, DISPLAY & MEDIA]
+  - Volume:          "Volume up" / "Volume down" / "Mute" / "Volume 40"
+  - Media playback:  "Play" / "Pause" / "Next song" / "Previous track"
+  - Brightness:      "Set brightness to 60"
+
+[SCREEN & VISION]
+  - Live screen:     Press Ctrl + Shift + Space, or ask "What's on my screen?"
+  - Save screenshot: "Take a screenshot" -> saves PNG to Pictures\AAKI\
+
+[WEB & INFO]
+  - Web search:      "Search the web for..." / "What's the latest news on..."
+  - Read webpage:    "Read this URL and summarize it..."
+  - Weather:         "What's the weather?" (defaults to Kolkata)
+                     "What's the weather in Tokyo?"
+  - System status:   "Check my CPU, RAM, and battery"
+
+[EMAIL (GMAIL — READ & DRAFT ONLY, NEVER SENDS)]
+  - Check inbox:     "Check my inbox" / "Any unread emails?"
+  - Search mail:     "Search emails from..." / "Find emails about..."
+  - Save draft:      "Draft an email to ... saying ..."
+  * Setup: Put GMAIL_ADDRESS and a 16-char Google App Password in .env
+           (https://myaccount.google.com/apppasswords)
+
+[FILES, FOLDERS & CLIPBOARD]
+  - Open folders:    "Open Downloads / Documents / Desktop / Pictures / AAKI"
+  - Search files:    "Find files named resume in Downloads"
+  - Read local file: "Read and summarize C:\path\to\file.md"
+  - Clipboard read:  "Explain what I just copied" / "Rewrite my clipboard"
+  - Clipboard write: "Copy that to my clipboard"
+
+[MEMORY, NOTES, TIMERS & REMINDERS]
+  - Remember:        "Remember that I prefer dark mode" (saved in memory.json)
+  - Forget:          "Forget what I said about..."
+  - Quick notes:     "Note: pick up groceries" (appended to notes.md)
+  - Countdown timer: "Set a 5-minute timer" (amber radial ring on orb)
+  - Reminders:       "Remind me at 9 PM to call Mom" (saved in reminders.json;
+                     survives restarts!)
+  - List / delete:   "What reminders do I have?" / "Delete the Mom reminder"
+
+[CUSTOM ROUTINES (routines.yaml)]
+  - "Run focus mode"    -> Volume 25 + opens YouTube lo-fi
+  - "Wind down"         -> Pauses media + Volume 15
+  - "Morning brief"     -> Kolkata weather + system status
+  * You can add your own one-phrase macros anytime in routines.yaml!
+
+[SELF-AWARENESS & DIAGNOSTICS]
+  - "How do you work?"
+  - "Is something wrong with you?" / "Check your diagnostics"
+    (Checks API key status, Gmail setup, wake-word model, config, and logs.)
+
+
+5. AUDIO / ECHO NOTES
+---------------------
+- Default (laptop speakers): echo_guard: true, barge_in_enabled: false
+  Prevents speaker echo from glitching or cutting AAKI off mid-sentence.
+  To interrupt manually, click the orb or press Ctrl + Space.
+- Headphones: Set echo_guard: false in config.yaml for hands-free barge-in
+  (talk over AAKI to cut it off and keep speaking).
+
+
+6. BATTERY TIPS
+---------------
+- Wake word ON  (Vosk grammar + RMS gate):  <1% CPU idle, ~10-20 min on 8hr charge.
+- Wake word OFF (Right-click -> Off):       ~0% CPU idle, zero battery impact.
+
+
+7. YOUR LOCAL FILES (RIGHT-CLICK ORB TO EDIT)
+---------------------------------------------
+  config.yaml    -> Name, voice (Charon/Aoede/Fenrir/Kore/Puck), city,
+                    hotkeys, idle timeout (15s), echo guard, wake aliases,
+                    orb size/colors, personality prompt.
+  routines.yaml  -> Your custom voice macros.
+  memory.json    -> Facts AAKI remembers about you (never uploaded to GitHub).
+  reminders.json -> Persistent scheduled reminders (git-ignored).
+  notes.md       -> Quick notes captured by voice (git-ignored).
+  .env           -> Your GEMINI_API_KEY + optional Gmail App Password (git-ignored).
+  aaki.log       -> Diagnostics and wake-word detection log (git-ignored).
+  AAKI_GUIDE.txt -> This local reference file (git-ignored).
+
+========================================================================

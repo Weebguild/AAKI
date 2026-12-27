@@ -1,33 +1,123 @@
 # AAKI
 
-A minimal, real-time floating orb voice assistant for Windows, powered by the **Gemini Live API**.
+A minimal, real-time floating orb voice assistant for Windows, powered by the **Gemini Live API** and an ultra-lightweight offline **Vosk** wake-word listener.
 
-- **One lightweight Python process** (no Node/Vite, no heavy server stack)
-- **Bidirectional live audio** with natural barge-in (no separate Whisper / Edge-TTS delay)
-- **Clean, label-free floating orb** (placeholder design—custom AAKI visuals coming next)
-- **Local tools:** open apps/URLs, volume & media controls, system status, weather, clipboard, timers (radial ring around the orb), quick notes (`notes.md`), local memory (`memory.json`), custom routines (`routines.yaml`), and on-demand screen inspection
+- **One lightweight Python process** — no Node/Vite, no heavy server stack, no HUD popups
+- **True real-time voice** — bidirectional Gemini Live WebSocket audio with continuous multi-turn conversation
+- **Offline `"AAKI"` wake word** — energy-gated Vosk grammar listener (<1% idle CPU, 1-click toggle)
+- **33 built-in tools** — apps, windows, volume, brightness, media, live web search, screen vision, files, clipboard, timers, persistent reminders, notes, memory, custom routines, read/draft Gmail, and self-diagnostics
+
+---
 
 ## Quick Start
 
-1. Install dependencies:
+1. **Install dependencies:**
    ```powershell
    uv sync
    ```
-2. Copy `.env.example` to `.env` and add your Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey):
-   ```ini
-   GEMINI_API_KEY=your-key-here
-   ```
-3. Double-click **`Start AAKI.cmd`**.
+2. **Add your API key:** copy `.env.example` to `.env` and fill in `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey).
+   - *(Optional)* Add `GMAIL_ADDRESS` and a 16-character [Google App Password](https://myaccount.google.com/apppasswords) for read/draft-only Gmail support.
+3. **Launch:** double-click **`Start AAKI.cmd`**.
+   *(On first run, AAKI downloads the ~40 MB offline Vosk wake-word model into `.models/`.)*
+
+---
 
 ## Controls
 
-- **Click the orb** or press **`Alt+Space`** — start / stop live voice
-- **Press `Alt+Shift+Space`** — start voice and immediately share your screen
-- **Drag the orb** — reposition anywhere (position is saved automatically)
-- **Right-click the orb** — mute, edit `config.yaml` / `routines.yaml` / `memory.json`, or quit
+| Input | Action |
+|---|---|
+| Say **`"AAKI"`** or **`"Hey AAKI"`** | Wake up hands-free and start talking |
+| **`Ctrl + Space`** | Start / stop live voice |
+| **`Ctrl + Shift + Space`** | Start voice and share your screen |
+| **Left-click orb** | Start / stop live voice |
+| **Drag orb** | Reposition anywhere (saved automatically) |
+| **Right-click orb** | Mute, toggle Wake Word On/Off, edit configs, or quit |
 
-## Customize
+- **Multi-turn chat:** stays open naturally until **15 seconds of silence** (configurable via `idle_timeout_s` in `config.yaml`).
+- **Early sleep:** say *"bye"*, *"thanks, that's all"*, or *"go to sleep"*.
 
-- `config.yaml` — name, wake word (`aaki`), voice (`Charon`, `Aoede`, `Fenrir`, `Kore`, `Puck`), city, personality, hotkeys, and orb colors/size
-- `routines.yaml` — one-phrase voice macros (`focus mode`, `wind down`, `morning brief`)
-- `memory.json` — local facts AAKI remembers across sessions
+### Orb Colors
+
+| Color | State |
+|---|---|
+| Blue | Idle (listening for `"AAKI"` or hotkey) |
+| Yellow | Connecting to Gemini Live |
+| Cyan | Listening |
+| Green | Speaking |
+| Slate | Mic muted |
+| Red | Error *(ask "is something wrong with you?")* |
+| Amber ring | Active countdown timer |
+
+---
+
+## What AAKI Can Do (33 Tools)
+
+### Apps & Windows
+- **Open apps & sites:** *"Open Chrome / VS Code / Spotify / Calculator"*, *"Open YouTube"*
+- **Close / switch:** *"Close Spotify"*, *"Switch to Chrome"*, *"Minimize everything"*
+- **Lock PC:** *"Lock my PC"* *(asks confirmation first)*
+
+### Sound, Display & Media
+- **Volume:** *"Volume up"*, *"Volume down"*, *"Mute"*, *"Volume 40"*
+- **Brightness:** *"Set brightness to 60"*
+- **Media:** *"Play"*, *"Pause"*, *"Next song"*, *"Previous track"*
+
+### Screen & Vision
+- **Live screen:** press **`Ctrl + Shift + Space`** or ask *"What's on my screen?"*
+- **Screenshots:** *"Take a screenshot"* → saves PNG to `Pictures\AAKI\`
+
+### Web & Info
+- **Web search & reading:** *"Search the web for..."*, *"Read this URL and summarize it..."* (DuckDuckGo, free, no API key)
+- **Weather:** *"What's the weather?"* (Open-Meteo, defaults to your city in `config.yaml`)
+- **System status:** *"Check my CPU, RAM, and battery"*
+
+### Gmail (Read & Draft Only — Never Sends)
+- **Inbox & search:** *"Check my inbox"*, *"Search emails from..."*
+- **Drafts:** *"Draft an email to ... saying ..."*
+
+### Files, Folders & Clipboard
+- **Folders:** *"Open Downloads / Documents / Desktop / Pictures / AAKI"*
+- **Search & read:** *"Find files named resume in Downloads"*, *"Summarize C:\path\to\file.md"*
+- **Clipboard:** *"Explain what I just copied"*, *"Copy that to my clipboard"*
+
+### Memory, Notes, Timers & Reminders
+- **Memory:** *"Remember that..."* / *"Forget..."* (stored locally in `memory.json`)
+- **Notes:** *"Note: ..."* (appended with timestamp to `notes.md`)
+- **Timers:** *"Set a 5-minute timer"* (amber radial countdown ring around the orb)
+- **Reminders:** *"Remind me at 9 PM to..."* (persistent across restarts in `reminders.json`)
+
+### Custom Routines (`routines.yaml`)
+- *"Run focus mode"* → Volume 25 + opens YouTube lo-fi
+- *"Wind down"* → Pauses media + Volume 15
+- *"Morning brief"* → Weather + system status
+
+### Self-Awareness & Diagnostics
+- Ask *"How do you work?"* or *"Is something wrong with you?"* — AAKI checks its API key status, Gmail setup, wake-word model, config, and recent `aaki.log` entries and reports plainly.
+
+---
+
+## Audio & Battery Notes
+
+- **Laptop speakers (default):** `echo_guard: true`, `barge_in_enabled: false` prevents speaker echo from cutting AAKI off mid-sentence. Interrupt manually with click or `Ctrl + Space`.
+- **Headphones:** set `echo_guard: false` in `config.yaml` for true hands-free barge-in.
+- **Battery:** wake word ON uses **<1% idle CPU** (energy-gated Vosk grammar mode, ~10–20 min on an 8-hour charge). Right-click → **Wake Word: Off** drops it to ~0%.
+
+---
+
+## Project Structure
+
+```text
+aaki/
+  main.py         Entry point (PySide6 orb + hotkeys + live engine + wake word + reminders)
+  orb.py          Frameless transparent floating orb UI
+  voice_live.py   Gemini Live WebSocket audio streaming engine
+  wakeword.py     Energy-gated offline Vosk wake-word listener
+  hotkeys.py      Native Win32 global hotkey listener
+  tools.py        All 33 tool declarations and local handlers
+  gmail_tool.py   Safe IMAP read + draft-only Gmail helper
+  reminders.py    Persistent scheduled reminder watcher
+  config.py       Config, memory, routines, and self-knowledge prompt builder
+config.yaml       Identity, voice, city, hotkeys, idle timeout, echo guard, orb palette
+routines.yaml     Custom voice macros
+AAKI_GUIDE.txt    Plain-text quick reference
+```
