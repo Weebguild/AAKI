@@ -5,7 +5,7 @@ A minimal, real-time floating orb voice assistant for Windows, powered by the **
 - **One lightweight Python process** — no Node/Vite, no heavy server stack, no HUD popups
 - **True real-time voice** — bidirectional Gemini Live WebSocket audio with continuous multi-turn conversation
 - **Offline `"AAKI"` wake word** — energy-gated Vosk grammar listener (<1% idle CPU, 1-click toggle)
-- **33 ultra-lean built-in tools** (trimmed from 51 — zero bloat, ~35% lower schema quota) — upgraded media concierge, apps & quick settings, window snapping, system care, dev workspace, clipboard paste, live web search, screen vision + live Vision Mode, files, full crystal-sphere timer controls, persistent reminders, notes, memory, routines, read/draft Gmail, auto-hide/pin, and self-diagnostics
+- **34 ultra-lean built-in tools** (trimmed from 51 — zero bloat, ~35% lower schema quota) — upgraded media concierge, apps & quick settings, window snapping, system care, dev workspace, clipboard paste, live web search, screen vision + live Vision Mode, files, full crystal-sphere timer controls, full recurring/snoozable reminders, notes, memory, routines, read/draft Gmail, auto-hide/pin, visual state previews, and self-diagnostics
 
 ---
 
@@ -103,7 +103,7 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 - *"Morning brief"* → Weather + system status
 
 ### Self-Awareness, Visibility & Diagnostics
-- **State preview (visual only):** *"Simulate error state"*, *"Preview vision mode"*, *"Show timer state"* (10 s visual simulation — returns cleanly without altering real state)
+- **State preview (visual only):** *"Simulate error state"*, *"Preview vision mode"*, *"Show timer state"*, *"Preview appear state"*, *"Preview disappear state"* (10 s visual simulation — returns cleanly without altering real state)
 - **Pin / auto-hide:** *"Stay on screen"*, *"Don't disappear"*, *"You can hide now"*
 - Ask *"How do you work?"* or *"Is something wrong with you?"* — AAKI checks its API key status, Gmail setup, wake-word model, config, and recent `aaki.log` entries and reports plainly.
 
@@ -121,16 +121,20 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 
 ```text
 aaki/
-  main.py         Entry point (PySide6 orb + hotkeys + live engine + wake word + reminders)
-  orb.py          Frameless transparent floating orb UI
-  voice_live.py   Gemini Live WebSocket audio streaming engine
-  wakeword.py     Energy-gated offline Vosk wake-word listener
-  hotkeys.py      Native Win32 global hotkey listener
-  tools.py        All 33 tool declarations and local handlers
-  gmail_tool.py   Safe IMAP read + draft-only Gmail helper
-  reminders.py    Persistent scheduled reminder watcher
-  config.py       Config, memory, routines, and self-knowledge prompt builder
-config.yaml       Identity, voice, city, hotkeys, idle timeout, echo guard, orb palette
-routines.yaml     Custom voice macros
-AAKI_GUIDE.txt    Plain-text quick reference
+  main.py            Entry point (PySide6 orb + hotkeys + live engine + wake word + reminders)
+  orb.py             Frameless transparent floating orb UI & 30/60 FPS animation loop
+  orb_shader.py      HiDPI dark liquid-chrome oil-slick 7-state orb shader
+  vision_shader.py   Fluid alien magnetic-lens Vision Mode shader
+  timer_shader.py    5-band refractive crystal-sphere countdown timer shader
+  dissolve_shader.py 60 FPS 23-droplet obsidian-silver ferrofluid appear/disappear shader
+  voice_live.py      Gemini Live WebSocket audio streaming engine (with key fallback pool)
+  wakeword.py        Energy-gated offline Vosk wake-word listener
+  hotkeys.py         Native Win32 global hotkey listener
+  tools.py           All 34 tool declarations and local handlers
+  gmail_tool.py      Safe IMAP read + draft-only Gmail helper
+  reminders.py       Persistent reminders (recurrence, snooze, edit, priority, history)
+  config.py          Config, memory, routines, and self-knowledge prompt builder
+config.yaml          Identity, voice, city, hotkeys, idle timeout, echo guard, orb palette
+routines.yaml        Custom voice macros
+AAKI_GUIDE.txt       Plain-text quick reference (kept in sync with every update)
 ```
