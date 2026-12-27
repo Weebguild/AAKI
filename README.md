@@ -5,7 +5,7 @@ A minimal, real-time floating orb voice assistant for Windows, powered by the **
 - **One lightweight Python process** — no Node/Vite, no heavy server stack, no HUD popups
 - **True real-time voice** — bidirectional Gemini Live WebSocket audio with continuous multi-turn conversation
 - **Offline `"AAKI"` wake word** — energy-gated Vosk grammar listener (<1% idle CPU, 1-click toggle)
-- **40 lean built-in tools** (consolidated from 51 — zero lost functionality, ~22% lower schema quota) — apps, window snapping, system care, dev workspace, YouTube search, clipboard paste, live web search, screen vision + live Vision Mode, files, full crystal-sphere timer controls, persistent reminders, notes, memory, routines, read/draft Gmail, auto-hide/pin controls, and self-diagnostics
+- **33 ultra-lean built-in tools** (trimmed from 51 — zero bloat, ~35% lower schema quota) — upgraded media concierge, apps & quick settings, window snapping, system care, dev workspace, clipboard paste, live web search, screen vision + live Vision Mode, files, full crystal-sphere timer controls, persistent reminders, notes, memory, routines, read/draft Gmail, auto-hide/pin, and self-diagnostics
 
 ---
 
@@ -57,7 +57,7 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 
 ---
 
-## What AAKI Can Do (40 Lean Tools)
+## What AAKI Can Do (33 Ultra-Lean Tools)
 
 ### Apps, Windows & System Care
 - **Open apps & sites:** *"Open Chrome / VS Code / Spotify / Calculator"*, *"Open YouTube"*, *"Search YouTube for..."*
@@ -69,7 +69,7 @@ AAKI renders a **real-time HiDPI dark liquid-chrome oil-slick orb** (`aaki/orb_s
 ### Sound, Display & Media
 - **Volume:** *"Volume up"*, *"Volume down"*, *"Mute"*, *"Volume 40"*
 - **Brightness:** *"Set brightness to 60"*
-- **Media:** *"Play"*, *"Pause"*, *"Next song"*, *"Previous track"*
+- **Media concierge:** *"Play / Pause / Next / Previous / Restart / Skip ahead / Go back"*, *"What song is playing?"*, *"Play Starboy on Spotify"*
 
 ### Screen & Vision
 - **Live screen:** press **`Ctrl + Shift + Space`** or ask *"What's on my screen?"*

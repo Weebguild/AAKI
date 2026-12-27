@@ -321,33 +321,27 @@ class ToolExecutor:
         self.on_vision_change = on_vision_change
 
     def declarations(self) -> list[dict[str, Any]]:
-        """Compact consolidated tool schema (40 lean tools, zero lost functionality)."""
+        """Ultra-lean tool schema (33 tools, zero bloat, upgraded media_control)."""
         return [
-            {"name": "open_app", "description": "Open a Windows app by name (Chrome, Notepad, VS Code, Calculator, Explorer, Spotify, Settings).", "parameters": {"type": "OBJECT", "properties": {"app_name": {"type": "STRING"}}, "required": ["app_name"]}},
+            {"name": "open_app", "description": "Open a Windows app or quick-settings page (Chrome, VS Code, Spotify, bluetooth, wifi, night light, dnd, battery, display, sound, power).", "parameters": {"type": "OBJECT", "properties": {"app_name": {"type": "STRING"}}, "required": ["app_name"]}},
             {"name": "close_app", "description": "Close a running Windows app by process name. Confirm before unsaved work.", "parameters": {"type": "OBJECT", "properties": {"app_name": {"type": "STRING"}}, "required": ["app_name"]}},
             {"name": "open_url", "description": "Open a website URL in the default browser.", "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}},
             {"name": "search_youtube", "description": "Open YouTube directly to a search query.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]}},
             {"name": "snap_window", "description": "Control windows: focus, left, right, maximize, minimize, center, or show_desktop.", "parameters": {"type": "OBJECT", "properties": {"position": {"type": "STRING"}, "title": {"type": "STRING"}}, "required": ["position"]}},
             {"name": "set_volume", "description": "Adjust Windows volume: up, down, mute, or level (0-100).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "level": {"type": "INTEGER"}}, "required": ["action"]}},
             {"name": "set_brightness", "description": "Set laptop screen brightness (0-100).", "parameters": {"type": "OBJECT", "properties": {"level": {"type": "INTEGER"}}, "required": ["level"]}},
-            {"name": "media_control", "description": "Control media playback: play, pause, next, or previous.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}}, "required": ["action"]}},
-            {"name": "open_system_toggle", "description": "Open Windows quick settings: bluetooth, wifi, night_light, dnd, battery, display, sound, or power.", "parameters": {"type": "OBJECT", "properties": {"setting": {"type": "STRING"}}, "required": ["setting"]}},
+            {"name": "media_control", "description": "Full media control: play, pause, toggle, next, previous, restart, seek_forward, seek_back, now_playing, or play_query (use query + optional app='spotify'|'youtube').", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "query": {"type": "STRING"}, "app": {"type": "STRING"}}, "required": ["action"]}},
             {"name": "get_system_status", "description": "Get CPU, RAM, battery status, and active window title.", "parameters": {"type": "OBJECT", "properties": {}}},
             {"name": "top_processes", "description": "List top 5 running processes by ram or cpu.", "parameters": {"type": "OBJECT", "properties": {"by": {"type": "STRING"}}}},
-            {"name": "lock_pc", "description": "Lock the Windows PC (confirm first).", "parameters": {"type": "OBJECT", "properties": {}}},
-            {"name": "sleep_pc", "description": "Put the Windows PC to sleep (confirm first).", "parameters": {"type": "OBJECT", "properties": {}}},
+            {"name": "power_action", "description": "lock or sleep the Windows PC (only after user confirmation).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}}, "required": ["action"]}},
             {"name": "get_weather", "description": "Get current weather for a city (defaults to configured city).", "parameters": {"type": "OBJECT", "properties": {"city": {"type": "STRING"}}}},
             {"name": "web_search", "description": "Search the live web using DuckDuckGo.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "max_results": {"type": "INTEGER"}}, "required": ["query"]}},
-            {"name": "fetch_url", "description": "Fetch a webpage URL and return readable plain text.", "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}},
             {"name": "get_clipboard", "description": "Read current text from the Windows clipboard.", "parameters": {"type": "OBJECT", "properties": {}}},
             {"name": "clipboard_write", "description": "Copy text to clipboard; set auto_paste=true to also press Ctrl+V into the active window.", "parameters": {"type": "OBJECT", "properties": {"text": {"type": "STRING"}, "auto_paste": {"type": "BOOLEAN"}}, "required": ["text"]}},
-            {"name": "open_folder", "description": "Open a folder (downloads, documents, desktop, pictures, home, aaki, scratch, or path).", "parameters": {"type": "OBJECT", "properties": {"folder": {"type": "STRING"}}, "required": ["folder"]}},
+            {"name": "open_path", "description": "Open a folder or local project (downloads, documents, desktop, aaki, portfolio, or path). Set in_vscode=true to open in VS Code.", "parameters": {"type": "OBJECT", "properties": {"target": {"type": "STRING"}, "in_vscode": {"type": "BOOLEAN"}}, "required": ["target"]}},
             {"name": "search_files", "description": "Search files by partial name in a folder (default downloads).", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "folder": {"type": "STRING"}}, "required": ["query"]}},
-            {"name": "read_local_file", "description": "Read a local text/code/markdown file (first ~4000 chars).", "parameters": {"type": "OBJECT", "properties": {"path": {"type": "STRING"}}, "required": ["path"]}},
             {"name": "organize_downloads", "description": "Sort Downloads into category subfolders. Use dry_run=true first to preview.", "parameters": {"type": "OBJECT", "properties": {"dry_run": {"type": "BOOLEAN"}}}},
-            {"name": "open_project", "description": "Open a local project/repo folder in VS Code by name or path.", "parameters": {"type": "OBJECT", "properties": {"name": {"type": "STRING"}}, "required": ["name"]}},
             {"name": "git_status", "description": "Get branch, changed files, and last commit of a local git repo.", "parameters": {"type": "OBJECT", "properties": {"name": {"type": "STRING"}}, "required": ["name"]}},
-            {"name": "take_screenshot", "description": "Save a PNG screenshot of the primary screen to Pictures/AAKI.", "parameters": {"type": "OBJECT", "properties": {}}},
             {"name": "look_at_screen", "description": "Capture current screen and send it to the live session.", "parameters": {"type": "OBJECT", "properties": {}}},
             {"name": "vision_mode", "description": "Enable/disable continuous Vision Mode (magnetic-lens eye shader + periodic snapshots).", "parameters": {"type": "OBJECT", "properties": {"enabled": {"type": "BOOLEAN"}}, "required": ["enabled"]}},
             {"name": "set_timer", "description": "Start a countdown timer (crystal-sphere refraction inside the orb).", "parameters": {"type": "OBJECT", "properties": {"seconds": {"type": "INTEGER"}, "label": {"type": "STRING"}}, "required": ["seconds"]}},
@@ -357,8 +351,7 @@ class ToolExecutor:
             {"name": "add_note", "description": "Append a timestamped quick note to notes.md.", "parameters": {"type": "OBJECT", "properties": {"text": {"type": "STRING"}}, "required": ["text"]}},
             {"name": "memory", "description": "Save (add) or remove (remove) a persistent personal fact in memory.json.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "text": {"type": "STRING"}}, "required": ["action", "text"]}},
             {"name": "run_routine", "description": "Run a custom macro from routines.yaml (focus mode, wind down, morning brief).", "parameters": {"type": "OBJECT", "properties": {"name": {"type": "STRING"}}, "required": ["name"]}},
-            {"name": "check_inbox", "description": "Check Gmail inbox for recent/unread emails (read-only).", "parameters": {"type": "OBJECT", "properties": {"limit": {"type": "INTEGER"}, "unread_only": {"type": "BOOLEAN"}}}},
-            {"name": "search_emails", "description": "Search Gmail inbox by sender or subject.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "limit": {"type": "INTEGER"}}, "required": ["query"]}},
+            {"name": "check_inbox", "description": "Check or search Gmail inbox (read-only). Provide query to search by sender/subject.", "parameters": {"type": "OBJECT", "properties": {"limit": {"type": "INTEGER"}, "unread_only": {"type": "BOOLEAN"}, "query": {"type": "STRING"}}}},
             {"name": "draft_email", "description": "Save a draft email in Gmail Drafts (never sends automatically).", "parameters": {"type": "OBJECT", "properties": {"to": {"type": "STRING"}, "subject": {"type": "STRING"}, "body": {"type": "STRING"}}, "required": ["to", "subject", "body"]}},
             {"name": "orb_visibility", "description": "pin (stay visible) or hide (end chat & dissolve immediately on disappear/vanish/go away).", "parameters": {"type": "OBJECT", "properties": {"mode": {"type": "STRING"}}, "required": ["mode"]}},
             {"name": "get_aaki_diagnostics", "description": "Inspect AAKI's health: config, API key count, Gmail status, wake-word model, and logs.", "parameters": {"type": "OBJECT", "properties": {}}},
@@ -377,6 +370,22 @@ class ToolExecutor:
 
     def _tool_open_app(self, app_name: str) -> dict[str, Any]:
         key = app_name.strip().lower()
+        settings_pages = {
+            "bluetooth": "ms-settings:bluetooth",
+            "wifi": "ms-settings:network-wifi",
+            "wi-fi": "ms-settings:network-wifi",
+            "night_light": "ms-settings:nightlight",
+            "night light": "ms-settings:nightlight",
+            "dnd": "ms-settings:quiethours",
+            "do not disturb": "ms-settings:quiethours",
+            "battery": "ms-settings:batterysaver",
+            "display": "ms-settings:display",
+            "sound": "ms-settings:sound",
+            "power": "ms-settings:powersleep",
+        }
+        if key in settings_pages:
+            os.startfile(settings_pages[key])
+            return {"ok": True, "opened": key}
         target = _APP_ALIASES.get(key, app_name.strip())
         if target.endswith(":"):
             os.startfile(target)
@@ -415,17 +424,69 @@ class ToolExecutor:
             return {"ok": True, "target_level": lvl}
         return {"ok": False, "error": "Provide action or level"}
 
-    def _tool_media_control(self, action: str) -> dict[str, Any]:
+    def _list_media_windows(self) -> list[dict[str, str]]:
+        user32 = ctypes.windll.user32
+        found: list[dict[str, str]] = []
+        media_hints = ("spotify", "youtube", "netflix", "prime video", "vlc", "soundcloud", "music")
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        def enum_cb(hwnd: int, lparam: int) -> bool:
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length <= 0:
+                return True
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            title = buf.value.strip()
+            low = title.lower()
+            if any(h in low for h in media_hints) and low not in ("spotify free", "spotify premium", "spotify"):
+                found.append({"title": title})
+            return True
+
+        user32.EnumWindows(enum_cb, 0)
+        return found
+
+    def _tool_media_control(self, action: str, query: str = "", app: str = "") -> dict[str, Any]:
+        from urllib.parse import quote_plus
+
         act = action.strip().lower()
         if act in ("play", "pause", "toggle", "play/pause"):
             _tap_vk(_VK_MEDIA_PLAY_PAUSE, 1)
-        elif act in ("next", "skip"):
+            return {"ok": True, "action": act}
+        if act in ("next", "skip"):
             _tap_vk(_VK_MEDIA_NEXT, 1)
-        elif act in ("previous", "prev", "back"):
+            return {"ok": True, "action": "next"}
+        if act in ("previous", "prev", "back"):
             _tap_vk(_VK_MEDIA_PREV, 1)
-        else:
-            return {"ok": False, "error": f"Unknown media action: {action}"}
-        return {"ok": True, "action": act}
+            return {"ok": True, "action": "previous"}
+        if act == "restart":
+            _tap_vk(_VK_MEDIA_PREV, 1)
+            time.sleep(0.08)
+            _tap_vk(_VK_MEDIA_PREV, 1)
+            return {"ok": True, "action": "restart"}
+        if act in ("seek_forward", "forward", "ff"):
+            _tap_vk(0x27, 2)  # Right arrow (YouTube/VLC/browsers seek +10s)
+            return {"ok": True, "action": "seek_forward"}
+        if act in ("seek_back", "rewind", "rw"):
+            _tap_vk(0x25, 2)  # Left arrow (-10s)
+            return {"ok": True, "action": "seek_back"}
+        if act in ("now_playing", "current", "status"):
+            items = self._list_media_windows()
+            return {"ok": True, "playing_windows": items[:5]}
+        if act in ("play_query", "search_play"):
+            q = query.strip()
+            if not q:
+                return {"ok": False, "error": "Provide a song/video query."}
+            target_app = (app or "").strip().lower()
+            if target_app == "spotify":
+                uri = f"spotify:search:{quote_plus(q)}"
+                os.startfile(uri)
+                return {"ok": True, "app": "spotify", "query": q}
+            url = f"https://www.youtube.com/results?search_query={quote_plus(q)}"
+            webbrowser.open(url)
+            return {"ok": True, "app": "youtube", "query": q, "url": url}
+        return {"ok": False, "error": f"Unknown media action: {action}"}
 
     def _tool_lock_pc(self) -> dict[str, Any]:
         ctypes.windll.user32.LockWorkStation()
@@ -772,7 +833,9 @@ class ToolExecutor:
         removed = self.reminders.delete(query)
         return {"ok": True, "removed": removed}
 
-    def _tool_check_inbox(self, limit: int = 5, unread_only: bool = True) -> dict[str, Any]:
+    def _tool_check_inbox(self, limit: int = 5, unread_only: bool = True, query: str = "") -> dict[str, Any]:
+        if query and query.strip():
+            return gmail_tool.search_emails(query=query, limit=limit)
         return gmail_tool.check_inbox(limit=limit, unread_only=unread_only)
 
     def _tool_search_emails(self, query: str, limit: int = 5) -> dict[str, Any]:
@@ -1053,3 +1116,22 @@ class ToolExecutor:
         if m in ("hide", "disappear", "vanish", "auto"):
             return self._tool_allow_auto_hide()
         return {"ok": False, "error": f"Unknown visibility mode: {mode}"}
+
+    def _tool_power_action(self, action: str) -> dict[str, Any]:
+        act = action.strip().lower()
+        if act == "lock":
+            return self._tool_lock_pc()
+        if act == "sleep":
+            return self._tool_sleep_pc()
+        return {"ok": False, "error": f"Unknown power action: {action}"}
+
+    def _tool_open_path(self, target: str, in_vscode: bool = False) -> dict[str, Any]:
+        if in_vscode:
+            return self._tool_open_project(target)
+        path = self._resolve_folder(target)
+        if not path.exists():
+            path = self._resolve_project(target)
+        if not path.exists():
+            return {"ok": False, "error": f"Path not found: {target}"}
+        os.startfile(str(path))
+        return {"ok": True, "path": str(path)}

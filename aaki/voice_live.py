@@ -516,9 +516,8 @@ class GeminiLiveEngine:
                                     "set_timer", "adjust_timer", "control_timer", "reminder",
                                     "open_app", "open_url", "close_app", "snap_window",
                                     "set_volume", "set_brightness", "media_control",
-                                    "lock_pc", "sleep_pc", "take_screenshot", "add_note",
-                                    "open_folder", "open_project", "clipboard_write",
-                                    "search_youtube", "open_system_toggle",
+                                    "power_action", "add_note", "open_path",
+                                    "clipboard_write", "search_youtube",
                                 }
                                 for fc in tc.function_calls:
                                     if fc.name in _QUICK_TASKS and not self._vision_mode:

@@ -63,7 +63,7 @@
                  amber compress, pause freeze, final-5s pulse) & audio alert
 
 
-4. EVERYTHING AAKI CAN DO (40 LEAN TOOLS)
+4. EVERYTHING AAKI CAN DO (33 ULTRA-LEAN TOOLS)
 ------------------------------------
 
 [APPS & WINDOWS]
@@ -80,7 +80,9 @@
 
 [SOUND, DISPLAY & MEDIA]
   - Volume:          "Volume up" / "Volume down" / "Mute" / "Volume 40"
-  - Media playback:  "Play" / "Pause" / "Next song" / "Previous track"
+  - Media concierge: "Play / Pause / Next / Previous / Restart / Skip ahead /
+                     Go back" · "What song is playing?" ·
+                     "Play Starboy on Spotify"
   - Brightness:      "Set brightness to 60"
 
 [SCREEN & VISION]
