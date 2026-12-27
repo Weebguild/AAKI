@@ -54,6 +54,8 @@
   - Muted:       Frozen gunmetal sphere, 0% color, silver lens slash
   - Error:       Symmetrical crimson/amber/gold solar-torus caustic
                  with concentric loops & electric-cyan core spark
+  - Disappear:   Restless 3D crimson/amber/indigo particle-lattice sphere
+                 (aaki/dissolve_shader.py) that trembles & scatters away
   - Vision Mode: Separate magnetic-lens shader (aaki/vision_shader.py)
                  with dark void pupil, laminar flow lines, and RGB
                  chromatic aberration shockwaves when watching screen

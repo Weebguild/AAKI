@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 import numpy as np
 
 from aaki.config import CONFIG_PATH, MEMORY_PATH, ROOT_DIR, ROUTINES_PATH, load_state, save_state
+from aaki.dissolve_shader import DissolveParticleShader
 from aaki.orb_shader import STATE_PRESETS, LiquidOrbShader, OrbParams, lerp_params
 from aaki.timer_shader import TimerLensShader
 from aaki.vision_shader import VisionLensShader
@@ -76,6 +77,7 @@ class OrbWidget(QWidget):
         self._shader = LiquidOrbShader(size=int(round(self._canvas * self._dpr)))
         self._vision_shader = VisionLensShader(size=int(round(self._canvas * self._dpr)))
         self._timer_shader = TimerLensShader(size=int(round(self._canvas * self._dpr)))
+        self._dissolve_shader = DissolveParticleShader(size=int(round(self._canvas * self._dpr)))
         self._params = OrbParams(**STATE_PRESETS["idle"].__dict__)
         self._t = 0.0
         self._t_wall = 0.0
@@ -398,14 +400,11 @@ class OrbWidget(QWidget):
                 self.setWindowOpacity(1.0)
         elif self._vis_dir == -1:
             self._vis_elapsed += dt
-            dur = 0.65
+            dur = 0.95
             u = min(1.0, self._vis_elapsed / dur)
-            # Ease-in cubic sink beneath screen
-            eased = 1.0 - (u**3)
-            self._vis = self._vis_start_val * eased
-            y_off = round((1.0 - eased) * self._drift_px)
-            self.move(self._base_pos.x(), self._base_pos.y() + y_off)
-            self.setWindowOpacity(max(0.0, self._vis))
+            # Restless crimson particle disintegration (no boring shrink/sink!)
+            self._vis = max(0.0, 1.0 - u)
+            self.setWindowOpacity(1.0)
             if u >= 1.0:
                 self._vis = 0.0
                 self._vis_dir = 0
@@ -420,10 +419,32 @@ class OrbWidget(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
-        # Real-time HiDPI liquid-chrome state engine (orb_shader untouched!)
+        # Real-time HiDPI shader switcher (orb_shader untouched!)
         vm = self._vision_mix
         tm = self._timer_mix
-        if tm > 0.005:
+        previewing_dissolve = (
+            self._preview_state in ("disappear", "dissolve")
+            and time.monotonic() < self._preview_until
+        )
+        if self._vis_dir == -1 or previewing_dissolve:
+            if previewing_dissolve:
+                # Cycle smoothly through restless mesh -> scattering -> reassembling during preview
+                u = (time.monotonic() - self._preview_start) / max(1.0, self._preview_dur)
+                prog = min(0.88, max(0.0, (u * 1.15) if u < 0.78 else (1.0 - u) * 3.5))
+                frame = self._dissolve_shader.render_rgba(self._t_wall, progress=prog)
+            else:
+                u = min(1.0, self._vis_elapsed / 0.95)
+                f_part = self._dissolve_shader.render_rgba(self._t_wall, progress=u)
+                if u < 0.28:
+                    # Smooth cross-shatter from solid orb into restless crimson particle mesh
+                    mix = u / 0.28
+                    f_orb = self._shader.render_rgba(
+                        self._t, level=self._smooth_level, params=self._params, t_wall=self._t_wall
+                    ).astype(np.float32)
+                    frame = np.clip((1.0 - mix) * f_orb + mix * f_part.astype(np.float32), 0, 255).astype(np.uint8)
+                else:
+                    frame = f_part
+        elif tm > 0.005:
             t_info = self._get_timer_remaining()
             if t_info:
                 rem_s, tot_s = t_info
@@ -506,8 +527,8 @@ class OrbWidget(QWidget):
         qimg = QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888)
         qimg.setDevicePixelRatio(self._dpr)
 
-        # Apply smooth elastic scale during appear/dissolve (+ live timer recoil)
-        s = max(0.18, self._vis) * (1.0 + self._timer_impulse * 0.11)
+        # Apply smooth elastic scale during appear (+ live timer recoil; dissolve scatters in full canvas!)
+        s = (1.0 if self._vis_dir == -1 else max(0.18, self._vis)) * (1.0 + self._timer_impulse * 0.11)
         cx = self.width() / 2.0
         cy = self.height() / 2.0
         if abs(s - 1.0) > 0.005:
