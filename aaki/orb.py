@@ -49,7 +49,7 @@ class OrbWidget(QWidget):
 
         orb_cfg = cfg.get("orb", {}) or {}
         self._base_size = int(orb_cfg.get("size", 88))
-        self._canvas = self._base_size + 48  # room for organic wobble + radial timer ring
+        self._canvas = self._base_size + 60  # generous room for soft float shadow & aura
         self._idle_opacity = float(orb_cfg.get("idle_opacity", 0.94))
         self._active_opacity = float(orb_cfg.get("active_opacity", 1.0))
         self._shader = LiquidOrbShader(size=self._canvas)
