@@ -1,16 +1,14 @@
 name: AAKI
 wake_word: aaki
 wake_word_enabled: true
-# Verified in-vocabulary phonetic matches for Vosk offline wake-word detection.
+# Strict verified in-vocabulary wake-word matches (no loose single-word false triggers).
 wake_word_aliases:
   - aki
-  - oki
   - ah key
   - hey aki
   - ok aki
   - okay aki
   - hey oki
-  - hey hockey
 user_name: Monojit
 city: Kolkata
 

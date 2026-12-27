@@ -560,7 +560,6 @@ class GeminiLiveEngine:
                     while self._active and not stop_event.is_set():
                         await asyncio.sleep(8.0)
                         if self._vision_mode and self._active:
-                            self._last_activity = time.monotonic()
                             await self._push_screen()
 
                 send_task = asyncio.create_task(send_loop())

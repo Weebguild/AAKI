@@ -144,6 +144,10 @@ class WakeWordListener:
                 time.sleep(0.25)
                 continue
 
+            # Fresh recognizer + brief post-session cooldown so closing audio never re-wakes AAKI
+            rec.Reset()
+            self._cooldown_until = max(self._cooldown_until, time.monotonic() + 2.0)
+
             try:
                 with sd.InputStream(
                     samplerate=self._sample_rate,
@@ -174,16 +178,12 @@ class WakeWordListener:
                         pcm = data.tobytes()
                         if rec.AcceptWaveform(pcm):
                             res = json.loads(rec.Result())
-                            if self._matches(res.get("text", "")):
-                                self._cooldown_until = now + 2.5
-                                log.info("Wake word detected: %r", res.get("text"))
-                                self._on_wake()
-                        else:
-                            partial = json.loads(rec.PartialResult())
-                            if self._matches(partial.get("partial", "")):
+                            text = res.get("text", "")
+                            # Ignore noisy [unk]-polluted single words
+                            if self._matches(text):
                                 rec.Reset()
-                                self._cooldown_until = now + 2.5
-                                log.info("Wake word detected (partial): %r", partial.get("partial"))
+                                self._cooldown_until = now + 3.5
+                                log.info("Wake word detected: %r", text)
                                 self._on_wake()
             except Exception as exc:
                 log.warning("Wake-word stream error: %s", exc)
