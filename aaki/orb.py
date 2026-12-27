@@ -332,11 +332,16 @@ class OrbWidget(QWidget):
         self.setToolTip(f"AAKI — {label} done!")
 
     def _tick(self) -> None:
-        dt = 0.033
-        self._t_wall += dt
         now = time.monotonic()
-
         previewing = bool(self._preview_state) and now < self._preview_until
+        fast_mode = self._vis_dir in (1, -1) or (
+            previewing and self._preview_state in ("appear", "disappear", "dissolve")
+        )
+        target_ms = 16 if fast_mode else 33
+        if self._anim.isActive() and self._anim.interval() != target_ms:
+            self._anim.setInterval(target_ms)
+        dt = 0.016 if fast_mode else 0.033
+        self._t_wall += dt
         if self._preview_state and not previewing:
             self._preview_state = ""
             if self._state == "idle":
@@ -380,10 +385,10 @@ class OrbWidget(QWidget):
         if abs(self._timer_mix - tm_target) < 0.004:
             self._timer_mix = tm_target
 
-        # Fast tactile ferrofluid show / hide curve (all snap/POW lives inside shader!)
+        # Fast 60 FPS multi-droplet ferrofluid show / hide curve
         if self._vis_dir == 1:
             self._vis_elapsed += dt
-            dur = 0.74
+            dur = 0.78
             u = min(1.0, self._vis_elapsed / dur)
             self._vis = 1.0
             self.move(self._base_pos)
@@ -391,11 +396,12 @@ class OrbWidget(QWidget):
             if u >= 1.0:
                 self._vis = 1.0
                 self._vis_dir = 0
+                self._anim.setInterval(33)
                 self.move(self._base_pos)
                 self.setWindowOpacity(1.0)
         elif self._vis_dir == -1:
             self._vis_elapsed += dt
-            dur = 0.78
+            dur = 0.80
             u = min(1.0, self._vis_elapsed / dur)
             self._vis = 1.0
             self.setWindowOpacity(1.0)
@@ -403,6 +409,7 @@ class OrbWidget(QWidget):
                 self._vis = 0.0
                 self._vis_dir = 0
                 self.hide()
+                self._anim.setInterval(33)
                 self._anim.stop()  # 0% UI CPU while hidden!
                 return
 
@@ -447,8 +454,8 @@ class OrbWidget(QWidget):
                         prog, vb, pr = 0.0, 0.0, 0.0
                 frame = self._dissolve_shader.render_rgba(self._t_wall, progress=prog, vibe=vb, pow_recoil=pr)
             elif self._vis_dir == 1:
-                # Appear (0.74s): vibrate -> SNAP whip-in -> POW liquid-tension slosh into live orb
-                u = min(1.0, self._vis_elapsed / 0.74)
+                # Appear (0.78s @ 60 FPS): taut hum -> whip-in SNAP -> silky liquid-tension slosh
+                u = min(1.0, self._vis_elapsed / 0.78)
                 if u < 0.22:
                     prog, vb, pr = 0.90, u / 0.22, 0.0
                 elif u < 0.46:
@@ -458,8 +465,8 @@ class OrbWidget(QWidget):
                     q = (u - 0.46) / 0.54
                     prog, vb, pr = 0.0, 0.0, math.exp(-q * 3.4) * (1.0 - q * 0.25)
                 f_meta = self._dissolve_shader.render_rgba(self._t_wall, progress=prog, vibe=vb, pow_recoil=pr)
-                if u > 0.82:
-                    mix = (u - 0.82) / 0.18
+                if u > 0.80:
+                    mix = (u - 0.80) / 0.20
                     mix = mix * mix * (3.0 - 2.0 * mix)
                     f_orb = self._shader.render_rgba(
                         self._t, level=self._smooth_level, params=self._params, t_wall=self._t_wall
@@ -468,18 +475,18 @@ class OrbWidget(QWidget):
                 else:
                     frame = f_meta
             else:
-                # Disappear (0.78s): vibrate -> SNAP rupture -> recoil glide & ink dissolve
-                u = min(1.0, self._vis_elapsed / 0.78)
-                if u < 0.24:
-                    prog, vb, pr = 0.0, u / 0.24, 0.0
+                # Disappear (0.80s @ 60 FPS): taut hum -> SNAP rupture -> 23-droplet silky vanish
+                u = min(1.0, self._vis_elapsed / 0.80)
+                if u < 0.22:
+                    prog, vb, pr = 0.0, u / 0.22, 0.0
                 else:
-                    q = (u - 0.24) / 0.76
+                    q = (u - 0.22) / 0.78
                     prog = min(1.0, q)
-                    vb = max(0.0, (1.0 - q * 3.5)) * 0.65
-                    pr = math.exp(-q * 4.2)
+                    vb = max(0.0, (1.0 - q * 3.8)) * 0.55
+                    pr = math.exp(-q * 4.4)
                 f_meta = self._dissolve_shader.render_rgba(self._t_wall, progress=prog, vibe=vb, pow_recoil=pr)
-                if u < 0.10:
-                    mix = u / 0.10
+                if u < 0.12:
+                    mix = u / 0.12
                     mix = mix * mix * (3.0 - 2.0 * mix)
                     f_orb = self._shader.render_rgba(
                         self._t, level=self._smooth_level, params=self._params, t_wall=self._t_wall
