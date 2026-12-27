@@ -31,17 +31,23 @@ class LiquidOrbShader:
         r = self._r
         th = self._theta
 
-        # Gentle breathing + optional audio reactivity (kept subtle in idle)
-        breath = 0.018 * math.sin(t * 1.15) + 0.06 * min(1.0, max(0.0, level))
+        # Clamp & shape audio level (smooth organic curve)
+        lvl = min(1.0, max(0.0, float(level)))
+        lvl_e = lvl * lvl * (3.0 - 2.0 * lvl)  # smoothstep for silky dynamics
 
-        # --- 1. Organic morphing contour (plump liquid-glass droplet, soft facets) ---
+        # Gentle breathing + elastic expansion on voice
+        breath = 0.018 * math.sin(t * 1.15) + 0.115 * lvl_e
+
+        # --- 1. Organic morphing contour (flexes & stretches with audio) ---
+        wobble_amp = (0.88 + 0.18 * math.sin(t * 0.42)) * (1.0 + 1.35 * lvl_e)
         wobble = (
             0.036 * np.sin(3.0 * th + t * 0.58)
             + 0.028 * np.cos(4.0 * th - t * 0.45 + 1.1)
             + 0.020 * np.sin(5.0 * th + t * 0.72 + 2.3)
             + 0.012 * np.cos(6.0 * th - t * 0.86 + 0.6)
+            + 0.022 * lvl_e * np.sin(7.0 * th - t * 2.4)
         )
-        radius = (0.91 + breath) + wobble * (0.88 + 0.18 * math.sin(t * 0.42))
+        radius = (0.91 + breath) + wobble * wobble_amp
 
         # Signed distance to organic edge (negative = inside)
         sdf = r - radius
@@ -61,8 +67,9 @@ class LiquidOrbShader:
         q3 = np.cos(4.1 * (x * x - y * y) + 3.0 * x * y + t * 0.64)
         q4 = np.sin(6.3 * r - 4.0 * th + t * 0.85)
 
-        height = dome + (0.095 * q1 + 0.055 * q2 + 0.048 * q3) * (0.28 + 0.85 * rim_weight)
-        height += 0.028 * q4 * rim_weight
+        wave_amp = 1.0 + 0.95 * lvl_e
+        height = dome + (0.095 * q1 + 0.055 * q2 + 0.048 * q3) * (0.28 + 0.85 * rim_weight) * wave_amp
+        height += (0.028 + 0.045 * lvl_e) * q4 * rim_weight
 
         # Surface normals via fast spatial gradient
         gy, gx = np.gradient(height)
@@ -104,6 +111,7 @@ class LiquidOrbShader:
             + 0.42 * (q1 + 0.55 * q2 + 0.4 * q3) * (0.35 + 0.9 * rim_weight)
             + 0.28 * (nx * 0.8 - ny * 0.6)
             + 0.14 * t
+            + 0.34 * lvl_e
         )
         tau = 2.0 * math.pi
         # RGB phase offsets tuned for cyan / emerald / cobalt / violet / amber / coral
@@ -159,10 +167,10 @@ class LiquidOrbShader:
             + s2[..., None] * np.array([0.55, 0.96, 1.0], dtype=np.float32)
             + s3[..., None] * np.array([1.0, 0.85, 0.96], dtype=np.float32)
         )
-        rgb = np.clip(rgb + spec_col, 0.0, 1.0)
+        rgb = np.clip(rgb + spec_col * (1.0 + 0.32 * lvl_e), 0.0, 1.0)
 
-        # Tiny luminous outer hairline edge for clean separation on dark OR light wallpapers
-        hairline = np.clip(1.0 - np.abs(sdf + 0.014) / 0.035, 0.0, 1.0) * 0.25
+        # Tiny luminous outer hairline edge that blooms gently with voice
+        hairline = np.clip(1.0 - np.abs(sdf + 0.014) / (0.035 + 0.028 * lvl_e), 0.0, 1.0) * (0.25 + 0.45 * lvl_e)
         rgb = np.clip(rgb + hairline[..., None] * irid, 0.0, 1.0)
 
         # Subtle translucency in the center, solid glossy glass at the rim

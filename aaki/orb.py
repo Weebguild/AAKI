@@ -122,9 +122,11 @@ class OrbWidget(QWidget):
         self.setToolTip(f"AAKI — {label} done!")
 
     def _tick(self) -> None:
-        speed = 0.036 if self._state == "idle" else 0.055
+        # Fast attack, silky liquid decay for organic audio reactivity
+        rate = 0.55 if self._level > self._smooth_level else 0.18
+        self._smooth_level += (self._level - self._smooth_level) * rate
+        speed = (0.036 if self._state == "idle" else 0.052) + 0.075 * self._smooth_level
         self._t += speed
-        self._smooth_level += (self._level - self._smooth_level) * 0.28
         self.update()
 
     def paintEvent(self, event: Any) -> None:

@@ -29,11 +29,14 @@
 
 3. ORB DESIGN & STATES
 ----------------------
-  Idle look: Real-time procedural liquid-glass iridescent orb
-             (aaki/orb_shader.py) — organically morphing pearlescent
-             droplet with thin-film chromatic rim dispersion & wet
-             specular highlights. ~30 FPS, zero extra dependencies.
-  Arc:       Radial amber ring around the orb = active countdown timer.
+  Idle look:     Real-time procedural liquid-glass iridescent orb
+                 (aaki/orb_shader.py) — organically morphing pearlescent
+                 droplet with thin-film chromatic rim dispersion & wet
+                 specular highlights. ~30 FPS, zero extra dependencies.
+  Audio-reactive: Stretches, ripples, accelerates, shifts iridescent
+                 colors, and blooms subtly in real time with your voice
+                 and AAKI's voice.
+  Arc:           Radial amber ring around the orb = active countdown timer.
   (Custom visual transitions for listening/speaking/connecting/muted
    are coming next—hover the orb to see its exact live state tooltip.)
 
