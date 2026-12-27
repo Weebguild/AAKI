@@ -39,8 +39,10 @@ audio:
   echo_guard: true
   barge_in_enabled: false
   barge_in_threshold: 0.35
-  # Seconds of silence before a live session closes and returns to idle + wake word.
-  idle_timeout_s: 15
+  # Seconds of real silence before closing Gemini Live (orb stays visible for timers/pins).
+  idle_timeout_s: 10
+  # Shorter follow-up window right after completing a task like setting a timer (saves quota!).
+  post_task_timeout_s: 4
 
 personality: >
   You are AAKI, a fast, minimal personal desktop voice assistant for {user_name}.

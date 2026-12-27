@@ -59,6 +59,7 @@ class GeminiLiveEngine:
         self._pending_hide = False
         self._pending_since = 0.0
         self._pending_turn_done = False
+        self._post_task_done = False
         self._speech_hits = 0
         self._key_cooldowns: dict[str, float] = self._load_cooldowns()
         self._last_key_index = 0
@@ -170,6 +171,7 @@ class GeminiLiveEngine:
         self._pending_sleep = False
         self._pending_hide = False
         self._pending_turn_done = False
+        self._post_task_done = False
         if self._vision_pulse_timer:
             self._vision_pulse_timer.cancel()
             self._vision_pulse_timer = None
@@ -302,7 +304,8 @@ class GeminiLiveEngine:
         echo_guard = bool(audio_cfg.get("echo_guard", True))
         barge_in_enabled = bool(audio_cfg.get("barge_in_enabled", False))
         barge_in_threshold = float(audio_cfg.get("barge_in_threshold", 0.35))
-        idle_timeout_s = float(audio_cfg.get("idle_timeout_s", 45))
+        idle_timeout_s = float(audio_cfg.get("idle_timeout_s", 10))
+        post_task_timeout_s = float(audio_cfg.get("post_task_timeout_s", 4))
         in_block = max(256, int(in_rate * chunk_ms / 1000))
         self._last_activity = time.monotonic()
 
@@ -370,6 +373,7 @@ class GeminiLiveEngine:
                     self._speech_hits += 1
                     if self._speech_hits >= 3:
                         self._last_activity = now
+                        self._post_task_done = False
                 else:
                     self._speech_hits = 0
             try:
@@ -476,7 +480,15 @@ class GeminiLiveEngine:
                                 self._last_activity = time.monotonic()
                                 self._on_state("thinking", "Thinking...")
                                 responses = []
+                                _QUICK_TASKS = {
+                                    "set_timer", "cancel_timer", "adjust_timer", "pause_timer", "resume_timer",
+                                    "set_reminder", "delete_reminder", "open_app", "open_url", "close_app",
+                                    "switch_window", "minimize_all", "set_volume", "set_brightness",
+                                    "media_control", "lock_pc", "take_screenshot", "add_note", "open_folder",
+                                }
                                 for fc in tc.function_calls:
+                                    if fc.name in _QUICK_TASKS and not self._vision_mode:
+                                        self._post_task_done = True
                                     res = await asyncio.to_thread(
                                         self._tools.execute, fc.name, dict(fc.args or {})
                                     )
@@ -522,8 +534,14 @@ class GeminiLiveEngine:
                         if self._speaking or not self._out_q.empty():
                             self._last_activity = now
                             continue
-                        if now - self._last_activity >= idle_timeout_s:
-                            log.info("Idle timeout (%.0fs) reached; returning to idle.", idle_timeout_s)
+                        active_timeout = post_task_timeout_s if self._post_task_done else idle_timeout_s
+                        if now - self._last_activity >= active_timeout:
+                            log.info(
+                                "Idle timeout (%.0fs%s) reached; closing live session to save quota.",
+                                active_timeout,
+                                ", post-task" if self._post_task_done else "",
+                            )
+                            self._post_task_done = False
                             self._active = False
                             if self._stop_event:
                                 self._stop_event.set()

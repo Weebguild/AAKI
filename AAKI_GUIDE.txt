@@ -30,8 +30,10 @@
                            Ctrl + Space, or click the tray icon to wake it.
                            Say "stay on screen" to pin it, or "disappear" /
                            "go away" to finish replying and vanish at once.
-- Multi-turn chat:         Stay talking naturally—AAKI keeps the live
-                           conversation open until 15 seconds of silence.
+- Multi-turn chat:         Stays open naturally until 10s of real silence
+                           (4s after finishing a quick task like setting a
+                           timer, so the timer keeps ticking locally at ZERO
+                           API quota cost!).
 - Return to idle early:    Say "bye", "thanks, that's all", or "go to sleep"
                            (or click the orb / press Ctrl + Space).
 
