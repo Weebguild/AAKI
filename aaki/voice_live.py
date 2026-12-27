@@ -75,6 +75,8 @@ class GeminiLiveEngine:
         self._out_q: queue.Queue[bytes] = queue.Queue()
         self._speaking = False
         self._speak_end_at = 0.0
+        self._fading_out = False
+        self._fade_gain = 1.0
         self._barge_open_until = 0.0
         self._barge_hits = 0
         self._last_activity = time.monotonic()
@@ -179,6 +181,7 @@ class GeminiLiveEngine:
             self._on_vision_change(False)
         if self._loop and self._stop_event:
             self._loop.call_soon_threadsafe(self._stop_event.set)
+        self._fading_out = True
         self._clear_playback()
         self._on_level(0.0)
         self._on_state("idle", "Idle")
@@ -393,18 +396,41 @@ class GeminiLiveEngine:
             if len(out_buf) >= needed:
                 chunk = bytes(out_buf[:needed])
                 del out_buf[:needed]
-                self._speaking = True
-                self._on_level(_rms_norm(chunk))
-                outdata[:, 0] = np.frombuffer(chunk, dtype=np.int16)
+                samples = np.frombuffer(chunk, dtype=np.int16).astype(np.float32)
+                if self._fading_out:
+                    step = 1.0 / max(1.0, out_rate * 0.12 / frames)
+                    g0 = self._fade_gain
+                    g1 = max(0.0, g0 - step)
+                    env = np.linspace(g0, g1, frames, dtype=np.float32)
+                    samples *= env
+                    self._fade_gain = g1
+                    if g1 <= 0.001:
+                        out_buf.clear()
+                        self._clear_playback()
+                        self._fading_out = False
+                        self._fade_gain = 1.0
+                        self._speaking = False
+                        self._on_level(0.0)
+                else:
+                    self._fade_gain = 1.0
+                    self._speaking = True
+                    self._on_level(_rms_norm(chunk))
+                outdata[:, 0] = np.clip(samples, -32768.0, 32767.0).astype(np.int16)
             else:
                 if out_buf:
                     rem = bytes(out_buf)
                     out_buf.clear()
-                    arr = np.frombuffer(rem, dtype=np.int16)
-                    outdata[: arr.size, 0] = arr
+                    arr = np.frombuffer(rem, dtype=np.int16).astype(np.float32)
+                    if self._fading_out:
+                        arr *= np.linspace(self._fade_gain, 0.0, arr.size, dtype=np.float32)
+                        self._fading_out = False
+                        self._fade_gain = 1.0
+                    outdata[: arr.size, 0] = np.clip(arr, -32768.0, 32767.0).astype(np.int16)
                     outdata[arr.size :, 0] = 0
                 else:
                     outdata.fill(0)
+                    self._fading_out = False
+                    self._fade_gain = 1.0
                     if self._speaking:
                         self._speaking = False
                         self._speak_end_at = time.monotonic() + 0.35
@@ -460,9 +486,8 @@ class GeminiLiveEngine:
                             sc = getattr(msg, "server_content", None)
                             if sc:
                                 if getattr(sc, "interrupted", False):
+                                    self._fading_out = True
                                     self._clear_playback()
-                                    out_buf.clear()
-                                    self._speaking = False
                                     self._last_activity = time.monotonic()
                                     self._on_state("listening", "Listening")
                                 mt = getattr(sc, "model_turn", None)
@@ -470,6 +495,8 @@ class GeminiLiveEngine:
                                     for part in mt.parts:
                                         inline = getattr(part, "inline_data", None)
                                         if inline and getattr(inline, "data", None):
+                                            self._fading_out = False
+                                            self._fade_gain = 1.0
                                             self._last_activity = time.monotonic()
                                             self._on_state("speaking", "Speaking")
                                             self._out_q.put(inline.data)
