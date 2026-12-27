@@ -213,7 +213,7 @@ class GeminiLiveEngine:
             level = _rms_norm(pcm)
             if not self._speaking:
                 self._on_level(level)
-                if level > 0.08:
+                if level > 0.04:
                     self._last_activity = time.monotonic()
             try:
                 loop.call_soon_threadsafe(in_queue.put_nowait, pcm)
@@ -287,42 +287,47 @@ class GeminiLiveEngine:
                         )
 
                 async def recv_loop() -> None:
-                    async for msg in session.receive():
-                        if not self._active or (self._stop_event and self._stop_event.is_set()):
-                            break
-                        sc = getattr(msg, "server_content", None)
-                        if sc:
-                            if getattr(sc, "interrupted", False):
-                                self._clear_playback()
-                                out_buf.clear()
-                                self._speaking = False
-                                self._on_state("listening", "Listening")
-                            mt = getattr(sc, "model_turn", None)
-                            if mt and getattr(mt, "parts", None):
-                                for part in mt.parts:
-                                    inline = getattr(part, "inline_data", None)
-                                    if inline and getattr(inline, "data", None):
-                                        self._on_state("speaking", "Speaking")
-                                        self._out_q.put(inline.data)
-                            if getattr(sc, "turn_complete", False) and self._out_q.empty():
-                                self._on_state("muted" if self._muted else "listening", "Listening")
+                    while self._active and not (self._stop_event and self._stop_event.is_set()):
+                        async for msg in session.receive():
+                            if not self._active or (self._stop_event and self._stop_event.is_set()):
+                                break
+                            sc = getattr(msg, "server_content", None)
+                            if sc:
+                                if getattr(sc, "interrupted", False):
+                                    self._clear_playback()
+                                    out_buf.clear()
+                                    self._speaking = False
+                                    self._last_activity = time.monotonic()
+                                    self._on_state("listening", "Listening")
+                                mt = getattr(sc, "model_turn", None)
+                                if mt and getattr(mt, "parts", None):
+                                    for part in mt.parts:
+                                        inline = getattr(part, "inline_data", None)
+                                        if inline and getattr(inline, "data", None):
+                                            self._last_activity = time.monotonic()
+                                            self._on_state("speaking", "Speaking")
+                                            self._out_q.put(inline.data)
+                                if getattr(sc, "turn_complete", False):
+                                    self._last_activity = time.monotonic()
+                                    if self._out_q.empty():
+                                        self._on_state("muted" if self._muted else "listening", "Listening")
 
-                        tc = getattr(msg, "tool_call", None)
-                        if tc and getattr(tc, "function_calls", None):
-                            self._last_activity = time.monotonic()
-                            responses = []
-                            for fc in tc.function_calls:
-                                res = await asyncio.to_thread(
-                                    self._tools.execute, fc.name, dict(fc.args or {})
-                                )
-                                responses.append(
-                                    types.FunctionResponse(
-                                        id=fc.id,
-                                        name=fc.name,
-                                        response=res,
+                            tc = getattr(msg, "tool_call", None)
+                            if tc and getattr(tc, "function_calls", None):
+                                self._last_activity = time.monotonic()
+                                responses = []
+                                for fc in tc.function_calls:
+                                    res = await asyncio.to_thread(
+                                        self._tools.execute, fc.name, dict(fc.args or {})
                                     )
-                                )
-                            await session.send_tool_response(function_responses=responses)
+                                    responses.append(
+                                        types.FunctionResponse(
+                                            id=fc.id,
+                                            name=fc.name,
+                                            response=res,
+                                        )
+                                    )
+                                await session.send_tool_response(function_responses=responses)
 
                 async def idle_watchdog() -> None:
                     if idle_timeout_s <= 0:
