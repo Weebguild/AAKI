@@ -414,6 +414,11 @@ class GeminiLiveEngine:
                             self._on_state("listening", "Listening")
 
         async with client.aio.live.connect(model=model, config=live_config) as session:
+            stop_event = self._stop_event
+            if not self._active or stop_event is None:
+                return
+            opened_at = time.monotonic()
+            log.info("Live session opened (key #%d).", self._last_key_index)
             self._session = session
             self._on_state("listening", "Listening")
 
@@ -549,7 +554,7 @@ class GeminiLiveEngine:
                             break
 
                 async def vision_loop() -> None:
-                    while self._active and not (self._stop_event and self._stop_event.is_set()):
+                    while self._active and not stop_event.is_set():
                         await asyncio.sleep(8.0)
                         if self._vision_mode and self._active:
                             self._last_activity = time.monotonic()
@@ -559,7 +564,7 @@ class GeminiLiveEngine:
                 recv_task = asyncio.create_task(recv_loop())
                 idle_task = asyncio.create_task(idle_watchdog())
                 vision_task = asyncio.create_task(vision_loop())
-                stop_task = asyncio.create_task(self._stop_event.wait())
+                stop_task = asyncio.create_task(stop_event.wait())
 
                 done, pending = await asyncio.wait(
                     {send_task, recv_task, idle_task, vision_task, stop_task},
@@ -568,6 +573,7 @@ class GeminiLiveEngine:
                 for task in pending:
                     task.cancel()
                 await asyncio.gather(*pending, return_exceptions=True)
+            log.info("Live session closed (duration=%.1fs).", time.monotonic() - opened_at)
 
         if self._active:
             self._on_state("idle", "Idle")

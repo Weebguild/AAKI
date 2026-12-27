@@ -93,10 +93,17 @@ class WakeWordListener:
         t = text.strip().lower()
         if not t:
             return False
-        words = set(t.split())
+        # Strip [unk] noise tokens so random speech ending in 'oki' doesn't false-trigger
+        tokens = [w for w in t.split() if w != "[unk]"]
+        if not tokens:
+            return False
+        cleaned = " ".join(tokens)
+        if "[unk]" in t and len(tokens) == 1 and tokens[0] in ("oki", "ah"):
+            return False
+        words = set(tokens)
         for alias in self._aliases:
             if " " in alias:
-                if alias in t:
+                if alias in cleaned:
                     return True
             elif alias in words:
                 return True
