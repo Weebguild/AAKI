@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import ctypes
-import html
 import io
 import os
-import re
 import shutil
 import subprocess
 import threading
@@ -323,7 +321,7 @@ class ToolExecutor:
         self.on_preview_state = on_preview_state
 
     def declarations(self) -> list[dict[str, Any]]:
-        """Ultra-lean tool schema (33 tools, zero bloat, upgraded media_control)."""
+        """Ultra-lean tool schema (34 tools, zero bloat)."""
         return [
             {"name": "open_app", "description": "Open a Windows app or quick-settings page (Chrome, VS Code, Spotify, bluetooth, wifi, night light, dnd, battery, display, sound, power).", "parameters": {"type": "OBJECT", "properties": {"app_name": {"type": "STRING"}}, "required": ["app_name"]}},
             {"name": "close_app", "description": "Close a running Windows app by process name. Confirm before unsaved work.", "parameters": {"type": "OBJECT", "properties": {"app_name": {"type": "STRING"}}, "required": ["app_name"]}},
@@ -679,19 +677,6 @@ class ToolExecutor:
         ]
         return {"ok": True, "query": query, "results": results}
 
-    def _tool_fetch_url(self, url: str) -> dict[str, Any]:
-        target = url.strip()
-        if not target.startswith(("http://", "https://")):
-            target = "https://" + target
-        with httpx.Client(timeout=8.0, follow_redirects=True) as client:
-            resp = client.get(target, headers={"User-Agent": "Mozilla/5.0 AAKI/0.2"})
-            resp.raise_for_status()
-            raw = resp.text
-        cleaned = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", raw)
-        cleaned = re.sub(r"(?s)<[^>]+>", " ", cleaned)
-        cleaned = html.unescape(re.sub(r"\s+", " ", cleaned)).strip()
-        return {"ok": True, "url": target, "text": cleaned[:4000]}
-
     def _tool_set_brightness(self, level: int) -> dict[str, Any]:
         import screen_brightness_control as sbc
 
@@ -751,17 +736,6 @@ class ToolExecutor:
         user32.SetForegroundWindow(matched_hwnd)
         return {"ok": True, "window": matched_title}
 
-    def _tool_take_screenshot(self) -> dict[str, Any]:
-        out_dir = Path.home() / "Pictures" / "AAKI"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        fname = f"screenshot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
-        out_path = out_dir / fname
-        with mss.mss() as sct:
-            raw = sct.grab(sct.monitors[1])
-            img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
-        img.save(out_path, format="PNG")
-        return {"ok": True, "path": str(out_path)}
-
     def _resolve_folder(self, folder: str) -> Path:
         home = Path.home()
         aliases = {
@@ -775,13 +749,6 @@ class ToolExecutor:
         }
         key = folder.strip().lower()
         return aliases.get(key, Path(os.path.expandvars(folder.strip())).expanduser())
-
-    def _tool_open_folder(self, folder: str) -> dict[str, Any]:
-        path = self._resolve_folder(folder)
-        if not path.exists():
-            return {"ok": False, "error": f"Folder not found: {path}"}
-        os.startfile(str(path))
-        return {"ok": True, "path": str(path)}
 
     def _tool_search_files(self, query: str, folder: str = "downloads") -> dict[str, Any]:
         base = self._resolve_folder(folder)
@@ -812,13 +779,6 @@ class ToolExecutor:
                 break
         return {"ok": True, "folder": str(base), "matches": matches}
 
-    def _tool_read_local_file(self, path: str) -> dict[str, Any]:
-        p = Path(os.path.expandvars(path.strip())).expanduser()
-        if not p.exists() or not p.is_file():
-            return {"ok": False, "error": f"File not found: {p}"}
-        text = p.read_text(encoding="utf-8", errors="replace")
-        return {"ok": True, "path": str(p), "text": text[:4000]}
-
     def _tool_set_reminder(self, text: str, due_iso: str, repeat: str = "", priority: str = "normal") -> dict[str, Any]:
         if not self.reminders:
             return {"ok": False, "error": "Reminder manager unavailable."}
@@ -840,9 +800,6 @@ class ToolExecutor:
         if query and query.strip():
             return gmail_tool.search_emails(query=query, limit=limit)
         return gmail_tool.check_inbox(limit=limit, unread_only=unread_only)
-
-    def _tool_search_emails(self, query: str, limit: int = 5) -> dict[str, Any]:
-        return gmail_tool.search_emails(query=query, limit=limit)
 
     def _tool_draft_email(self, to: str, subject: str, body: str) -> dict[str, Any]:
         return gmail_tool.draft_email(to=to, subject=subject, body=body)
@@ -1033,26 +990,6 @@ class ToolExecutor:
             "changed": status[:10],
             "last_commit": last_commit,
         }
-
-    def _tool_open_system_toggle(self, setting: str) -> dict[str, Any]:
-        pages = {
-            "bluetooth": "ms-settings:bluetooth",
-            "wifi": "ms-settings:network-wifi",
-            "night_light": "ms-settings:nightlight",
-            "night light": "ms-settings:nightlight",
-            "dnd": "ms-settings:quiethours",
-            "do not disturb": "ms-settings:quiethours",
-            "battery": "ms-settings:batterysaver",
-            "display": "ms-settings:display",
-            "sound": "ms-settings:sound",
-            "power": "ms-settings:powersleep",
-        }
-        key = setting.strip().lower()
-        uri = pages.get(key)
-        if not uri:
-            return {"ok": False, "error": f"Unknown setting: {setting}"}
-        os.startfile(uri)
-        return {"ok": True, "opened": key}
 
     def _tool_top_processes(self, by: str = "ram") -> dict[str, Any]:
         mode = (by or "ram").strip().lower()

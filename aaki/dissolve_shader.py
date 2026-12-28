@@ -283,7 +283,3 @@ class MetaballTransitionShader:
         out[..., 2] = (rgb[..., 2] * 255.0).astype(np.uint8)
         out[..., 3] = (np.clip(final_a, 0.0, 1.0) * 255.0).astype(np.uint8)
         return out
-
-
-# Backward-compatible alias for any external imports
-DissolveParticleShader = MetaballTransitionShader

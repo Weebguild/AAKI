@@ -1,4 +1,4 @@
-"""Minimal frameless transparent floating orb UI for AAKI (placeholder design)."""
+"""Frameless transparent floating HiDPI orb UI for AAKI."""
 
 from __future__ import annotations
 
@@ -6,15 +6,15 @@ import math
 import time
 from typing import Any, Callable
 
-from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPainter, QPen, QPixmap
+from PySide6.QtCore import QPoint, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 import numpy as np
 
 from aaki.config import CONFIG_PATH, MEMORY_PATH, ROOT_DIR, ROUTINES_PATH, load_state, save_state
-from aaki.dissolve_shader import DissolveParticleShader
+from aaki.dissolve_shader import MetaballTransitionShader
 from aaki.orb_shader import STATE_PRESETS, LiquidOrbShader, OrbParams, lerp_params
 from aaki.timer_shader import TimerLensShader
 from aaki.vision_shader import VisionLensShader
@@ -77,7 +77,7 @@ class OrbWidget(QWidget):
         self._shader = LiquidOrbShader(size=int(round(self._canvas * self._dpr)))
         self._vision_shader = VisionLensShader(size=int(round(self._canvas * self._dpr)))
         self._timer_shader = TimerLensShader(size=int(round(self._canvas * self._dpr)))
-        self._dissolve_shader = DissolveParticleShader(size=int(round(self._canvas * self._dpr)))
+        self._dissolve_shader = MetaballTransitionShader(size=int(round(self._canvas * self._dpr)))
         self._params = OrbParams(**STATE_PRESETS["idle"].__dict__)
         self._t = 0.0
         self._t_wall = 0.0
@@ -92,20 +92,18 @@ class OrbWidget(QWidget):
         self._preview_start: float = 0.0
         self._preview_dur: float = 10.0
 
-        # Smooth organic show/hide animation state
+        # Smooth 60 FPS ferrofluid show/hide animation state
         self._vis = 1.0             # 0.0 (hidden) .. 1.0 (fully visible)
         self._vis_dir = 0           # +1 appearing, -1 hiding, 0 settled
         self._vis_elapsed = 0.0
-        self._vis_start_val = 1.0
         self._hovering = False
         self._menu_open = False
         self._idle_since: float | None = time.monotonic()
         self._base_pos = QPoint(0, 0)
-        self._drift_px = 14
 
         self._state = "idle"
         hk = cfg.get("hotkeys", {}) or {}
-        toggle_hk = str(hk.get("toggle_voice", "alt+b")).title()
+        toggle_hk = str(hk.get("toggle_voice", "ctrl+space")).title()
         self._tooltip = f"AAKI — Click or {toggle_hk}"
         self._level = 0.0
         self._smooth_level = 0.0
@@ -220,17 +218,16 @@ class OrbWidget(QWidget):
         """Materialize smoothly from below without stealing focus."""
         if not self.isVisible():
             self._vis = 0.0
-            self.move(self._base_pos.x(), self._base_pos.y() + self._drift_px)
+            self.move(self._base_pos)
             self.show()
         if not self._anim.isActive():
-            self._anim.start(33)
+            self._anim.start(16)
         if self._vis < 0.99 or self._vis_dir == -1:
             self._vis_dir = 1
             self._vis_elapsed = 0.0
-            self._vis_start_val = self._vis
 
     def dissolve(self) -> None:
-        """Sink & fade smoothly into the background, always closing live voice first."""
+        """Close live voice first, then dissolve via the 60 FPS ferrofluid shader."""
         # Ironclad Alexa guarantee: never keep Gemini Live open while orb is hidden!
         self._on_force_sleep()
         if not self.isVisible():
@@ -238,7 +235,6 @@ class OrbWidget(QWidget):
         if self._vis_dir != -1:
             self._vis_dir = -1
             self._vis_elapsed = 0.0
-            self._vis_start_val = self._vis
 
     def start_preview(self, state: str, seconds: float = 10.0) -> None:
         """Visually simulate any orb state for `seconds` without changing real behavior."""
