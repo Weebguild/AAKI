@@ -21,7 +21,7 @@ Powered by the **Gemini Live API** and an ultra-light offline **Vosk** wake-word
 - **Real-time voice that feels alive:** Bidirectional Gemini Live WebSocket audio with continuous multi-turn conversation.
 - **Hands-free, battery-friendly wake word:** Energy-gated offline `"AAKI"` listener using **<1% idle CPU** — ignores laptop speaker audio automatically via Windows WASAPI so videos, music, and calls won't trigger false wakes.
 - **Built to stay out of your way:** One lightweight Python process—no Node/Vite, no browser tab, no bulky dashboard.
-- **Quota-smart by design:** Sleeps automatically after **7 s of silence** (`4 s` after quick tasks like setting a timer), closing the cloud session completely while timers and reminders keep running **100% locally**.
+- **Quota-smart by design:** Sleeps automatically after **5 s of silence** (`4 s` after quick tasks like setting a timer), closing the cloud session completely while timers and reminders keep running **100% locally**.
 
 ---
 

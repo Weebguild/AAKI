@@ -42,7 +42,7 @@ audio:
   barge_in_enabled: false
   barge_in_threshold: 0.35
   # Seconds of real silence before closing Gemini Live (orb stays visible for timers/pins).
-  idle_timeout_s: 7
+  idle_timeout_s: 5
   # Shorter follow-up window right after completing a task like setting a timer (saves quota!).
   post_task_timeout_s: 4
 

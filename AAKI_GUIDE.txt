@@ -44,7 +44,7 @@
                            (24px margin, multi-monitor safe). Saying "AAKI"
                            triggers an instant silver-cyan acknowledge ring
                            before the Gemini WebSocket finishes connecting.
-- Multi-turn chat:         Stays open naturally until 7s of real silence
+- Multi-turn chat:         Stays open naturally until 5s of real silence
                            (4s after finishing a quick task like setting a
                            timer, so the timer keeps ticking locally at ZERO
                            API quota cost!).
@@ -193,7 +193,7 @@
 7. YOUR LOCAL FILES (RIGHT-CLICK ORB TO EDIT)
 ---------------------------------------------
   config.yaml    -> Name, voice (Charon/Aoede/Fenrir/Kore/Puck), city,
-                    hotkeys, idle timeout (7s / 4s post-task), echo guard,
+                    hotkeys, idle timeout (5s / 4s post-task), echo guard,
                     wake aliases, orb size/auto-hide, personality prompt.
   routines.yaml  -> Your custom voice macros.
   memory.json    -> Facts AAKI remembers about you (never uploaded to GitHub).
