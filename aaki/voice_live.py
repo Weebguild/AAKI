@@ -18,6 +18,7 @@ from google.genai import types
 from aaki.config import build_system_instruction, get_api_keys, load_config, load_state, save_state
 from aaki.reminders import ReminderManager
 from aaki.tools import TimerManager, ToolExecutor, capture_screen_jpeg
+from aaki.wakeword import _SpeakerPeakMeter
 
 log = logging.getLogger("aaki.live")
 
@@ -67,6 +68,7 @@ class GeminiLiveEngine:
         self._pending_turn_done = False
         self._post_task_done = False
         self._speech_hits = 0
+        self._speaker_playing = False
         self._key_cooldowns: dict[str, float] = self._load_cooldowns()
         self._last_key_index = 0
 
@@ -205,6 +207,7 @@ class GeminiLiveEngine:
         self._pending_hide = False
         self._pending_turn_done = False
         self._post_task_done = False
+        self._speech_hits = 0
         if self._vision_pulse_timer:
             self._vision_pulse_timer.cancel()
             self._vision_pulse_timer = None
@@ -396,16 +399,16 @@ class GeminiLiveEngine:
             else:
                 self._barge_hits = 0
                 self._on_level(level)
-                # Sustained-voice check: ignore sharp 1-2 frame keyboard clicks & ambient fan noise
-                # so real silence actually triggers the 15s idle timeout (saves API quota!).
+                # Sustained-voice check: ignore ambient noise, fan hum, keyboard clicks & speaker playback
+                # so real silence reliably triggers the idle timeout and saves API quota!
                 arr_i16 = indata[:, 0].astype(np.float32)
                 peak = float(np.max(np.abs(arr_i16))) / 32768.0 if arr_i16.size else 0.0
                 rms_f = float(np.sqrt(np.mean(arr_i16 * arr_i16))) / 32768.0 + 1e-6 if arr_i16.size else 1e-6
                 crest = peak / rms_f
-                is_speech_like = level >= 0.11 and crest < 8.5
+                is_speech_like = (not self._speaker_playing) and level >= 0.22 and crest < 7.5
                 if is_speech_like:
                     self._speech_hits += 1
-                    if self._speech_hits >= 3:
+                    if self._speech_hits >= 6:  # >=240 ms sustained human speech
                         self._last_activity = now
                         self._post_task_done = False
                 else:
@@ -475,6 +478,8 @@ class GeminiLiveEngine:
             if not self._active or stop_event is None:
                 return
             opened_at = time.monotonic()
+            self._last_activity = opened_at
+            self._speech_hits = 0
             log.info("Live session opened (key #%d).", self._last_key_index)
             self._session = session
             self._on_state("listening", "Listening")
@@ -566,54 +571,66 @@ class GeminiLiveEngine:
                                 await session.send_tool_response(function_responses=responses)
 
                 async def idle_watchdog() -> None:
-                    while self._active and not (self._stop_event and self._stop_event.is_set()):
-                        await asyncio.sleep(0.2)
-                        now = time.monotonic()
+                    spk_meter = _SpeakerPeakMeter() if bool(audio_cfg.get("ignore_speaker_audio", True)) else None
+                    spk_hang_until = 0.0
+                    try:
+                        while self._active and not (self._stop_event and self._stop_event.is_set()):
+                            await asyncio.sleep(0.2)
+                            now = time.monotonic()
 
-                        # Wait for AAKI to finish speaking its goodbye before sleeping/hiding!
-                        if self._pending_sleep:
-                            elapsed = now - self._pending_since
-                            silent_and_empty = (
-                                not self._speaking
-                                and self._out_q.empty()
-                                and now >= self._speak_end_at
-                            )
-                            audio_drained = silent_and_empty and (
-                                self._pending_turn_done or elapsed >= 2.2
-                            )
-                            timed_out = elapsed >= 6.0
-                            if audio_drained or timed_out:
-                                should_hide = self._pending_hide
-                                self._pending_sleep = False
-                                self._pending_hide = False
-                                self._pending_turn_done = False
+                            if spk_meter is not None:
+                                if spk_meter.peak() >= 0.025:
+                                    spk_hang_until = now + 0.55
+                                self._speaker_playing = now < spk_hang_until
+
+                            # Wait for AAKI to finish speaking its goodbye before sleeping/hiding!
+                            if self._pending_sleep:
+                                elapsed = now - self._pending_since
+                                silent_and_empty = (
+                                    not self._speaking
+                                    and self._out_q.empty()
+                                    and now >= self._speak_end_at
+                                )
+                                audio_drained = silent_and_empty and (
+                                    self._pending_turn_done or elapsed >= 2.2
+                                )
+                                timed_out = elapsed >= 6.0
+                                if audio_drained or timed_out:
+                                    should_hide = self._pending_hide
+                                    self._pending_sleep = False
+                                    self._pending_hide = False
+                                    self._pending_turn_done = False
+                                    self._active = False
+                                    if self._stop_event:
+                                        self._stop_event.set()
+                                    self._on_state("idle", "Idle")
+                                    if should_hide and self._on_hide_now:
+                                        self._on_hide_now()
+                                    break
+                                continue
+
+                            if idle_timeout_s <= 0:
+                                continue
+                            if self._speaking or not self._out_q.empty():
+                                self._last_activity = now
+                                continue
+                            active_timeout = post_task_timeout_s if self._post_task_done else idle_timeout_s
+                            if now - self._last_activity >= active_timeout:
+                                log.info(
+                                    "Idle timeout (%.0fs%s) reached; closing live session to save quota.",
+                                    active_timeout,
+                                    ", post-task" if self._post_task_done else "",
+                                )
+                                self._post_task_done = False
                                 self._active = False
                                 if self._stop_event:
                                     self._stop_event.set()
                                 self._on_state("idle", "Idle")
-                                if should_hide and self._on_hide_now:
-                                    self._on_hide_now()
                                 break
-                            continue
-
-                        if idle_timeout_s <= 0:
-                            continue
-                        if self._speaking or not self._out_q.empty():
-                            self._last_activity = now
-                            continue
-                        active_timeout = post_task_timeout_s if self._post_task_done else idle_timeout_s
-                        if now - self._last_activity >= active_timeout:
-                            log.info(
-                                "Idle timeout (%.0fs%s) reached; closing live session to save quota.",
-                                active_timeout,
-                                ", post-task" if self._post_task_done else "",
-                            )
-                            self._post_task_done = False
-                            self._active = False
-                            if self._stop_event:
-                                self._stop_event.set()
-                            self._on_state("idle", "Idle")
-                            break
+                    finally:
+                        self._speaker_playing = False
+                        if spk_meter is not None:
+                            spk_meter.close()
 
                 async def vision_loop() -> None:
                     while self._active and not stop_event.is_set():
