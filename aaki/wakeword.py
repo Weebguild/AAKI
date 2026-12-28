@@ -216,28 +216,19 @@ class WakeWordListener:
             return False, 0.0
         raw_tokens = t.split()
         unk_count = raw_tokens.count("[unk]")
-        # Long [unk]-heavy background chatter is never a direct wake call
-        if unk_count > 2:
+        if unk_count > 1:
             return False, 0.0
         tokens = [w for w in raw_tokens if w != "[unk]"]
         if not tokens:
             return False, 0.0
         cleaned = " ".join(tokens)
-        words = set(tokens)
 
-        matched_phrase = ""
-        for alias in self._aliases:
-            if " " in alias:
-                if alias in cleaned:
-                    matched_phrase = alias
-                    break
-            elif alias in words:
-                matched_phrase = alias
-                break
+        # Exact alias match only — blocks garbled grammar mashups like 'aki volume skip'
+        # or 'previous aki ah key' while staying 100% snappy on real 'AAKI' / 'Hey AAKI'!
+        matched_phrase = cleaned if cleaned in self._aliases else ""
         if not matched_phrase:
             return False, 0.0
 
-        # Check Vosk word-level confidence so forced grammar guesses don't false-wake!
         confs: list[float] = []
         if result_words:
             target_set = set(matched_phrase.split())
@@ -247,23 +238,27 @@ class WakeWordListener:
                 if str(item.get("word", "")).lower() in target_set
             ]
         min_conf = min(confs) if confs else 1.0
-        # Multi-word clean wake ("hey aki") is already strict; single-word / [unk]-mixed needs higher confidence
         if unk_count > 0:
-            threshold = 0.88
+            threshold = 0.90
         elif " " in matched_phrase:
             threshold = 0.65
         else:
-            threshold = 0.74
+            threshold = 0.72
         return (min_conf >= threshold), min_conf
 
-    def _match_offline_command(self, text: str) -> str | None:
-        cleaned = " ".join(w for w in text.strip().lower().split() if w != "[unk]")
-        if not cleaned or not self._cmd_phrases:
+    def _match_offline_command(self, text: str, result_words: list[dict] | None = None) -> str | None:
+        raw_tokens = text.strip().lower().split()
+        if "[unk]" in raw_tokens:
             return None
-        for phrase, action in self._cmd_phrases.items():
-            if phrase == cleaned or cleaned.endswith(phrase):
-                return action
-        return None
+        cleaned = " ".join(raw_tokens)
+        action = self._cmd_phrases.get(cleaned)
+        if not action:
+            return None
+        if result_words:
+            confs = [float(item.get("conf", 0.0)) for item in result_words]
+            if confs and min(confs) < 0.72:
+                return None
+        return action
 
     def _run(self) -> None:
         model_path = _ensure_model()
@@ -365,8 +360,8 @@ class WakeWordListener:
                                 res = json.loads(rec.Result())
                                 text = res.get("text", "")
                                 res_words = res.get("result")
-                                # Check instant offline commands first (0 API tokens!)
-                                cmd = self._match_offline_command(text)
+                                # Check instant offline commands first (0 API tokens, exact phrase only!)
+                                cmd = self._match_offline_command(text, res_words)
                                 if cmd and self._on_offline_command:
                                     rec.Reset()
                                     self._cooldown_until = now + 1.8
