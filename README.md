@@ -21,7 +21,7 @@ Powered by the **Gemini Live API** and an ultra-light offline **Vosk** wake-word
 - **Real-time voice that feels alive:** Bidirectional Gemini Live WebSocket audio with continuous multi-turn conversation.
 - **Hands-free, battery-friendly wake word:** Energy-gated offline `"AAKI"` listener using **<1% idle CPU** — ignores laptop speaker audio automatically via Windows WASAPI so videos, music, and calls won't trigger false wakes.
 - **Built to stay out of your way:** One lightweight Python process—no Node/Vite, no browser tab, no bulky dashboard.
-- **Quota-smart by design:** Speech-gated mic upload (never streams silence), change-detected Vision snapshots (`1024 px`), compact tool schemas, **instant offline voice commands** (`"AAKI mute / pause / next / volume up / hide / dictate"` at **0 API tokens**), and automatic sleep after **5 s of silence** (`4 s` post-task).
+- **Quota-smart by design:** Change-detected Vision snapshots (`1024 px`), compact tool schemas, **instant offline voice commands** (`"AAKI mute / pause / next / volume up / hide / dictate"` at **0 API tokens**), and automatic sleep after **8 s of silence** (`5 s` post-task).
 
 ---
 

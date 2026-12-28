@@ -69,7 +69,6 @@ class GeminiLiveEngine:
         self._post_task_done = False
         self._speech_hits = 0
         self._speaker_playing = False
-        self._stream_gate_until = 0.0
         self._last_vision_thumb: np.ndarray | None = None
         self._last_vision_sent_at = 0.0
         self._key_cooldowns: dict[str, float] = self._load_cooldowns()
@@ -408,19 +407,14 @@ class GeminiLiveEngine:
                 peak = float(np.max(np.abs(arr_i16))) / 32768.0 if arr_i16.size else 0.0
                 rms_f = float(np.sqrt(np.mean(arr_i16 * arr_i16))) / 32768.0 + 1e-6 if arr_i16.size else 1e-6
                 crest = peak / rms_f
-                is_speech_like = (not self._speaker_playing) and level >= 0.22 and crest < 7.5
+                is_speech_like = (not self._speaker_playing) and level >= 0.14 and crest < 8.0
                 if is_speech_like:
                     self._speech_hits += 1
-                    if self._speech_hits >= 6:  # >=240 ms sustained human speech
+                    if self._speech_hits >= 4:  # >=160 ms sustained human speech
                         self._last_activity = now
                         self._post_task_done = False
                 else:
                     self._speech_hits = 0
-                # Client-side speech gate: stop streaming pure silence/fan noise to save input tokens!
-                if (not self._speaker_playing) and level >= 0.14:
-                    self._stream_gate_until = now + 0.55
-                if now > self._stream_gate_until:
-                    return
             try:
                 loop.call_soon_threadsafe(in_queue.put_nowait, pcm)
             except asyncio.QueueFull:
@@ -487,7 +481,6 @@ class GeminiLiveEngine:
                 return
             opened_at = time.monotonic()
             self._last_activity = opened_at
-            self._stream_gate_until = opened_at + 0.75  # lead-in so first word is never clipped
             self._speech_hits = 0
             self._last_vision_thumb = None
             self._last_vision_sent_at = 0.0

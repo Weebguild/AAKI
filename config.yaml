@@ -27,7 +27,7 @@ orb:
   # Auto-dissolve into background a few seconds after returning to idle.
   # Say "stay on screen" or right-click -> Pin on Screen to keep it visible.
   auto_hide: true
-  auto_hide_s: 4
+  auto_hide_s: 5
 
 audio:
   input_sample_rate: 16000
@@ -42,9 +42,9 @@ audio:
   barge_in_enabled: false
   barge_in_threshold: 0.35
   # Seconds of real silence before closing Gemini Live (orb stays visible for timers/pins).
-  idle_timeout_s: 5
+  idle_timeout_s: 8
   # Shorter follow-up window right after completing a task like setting a timer (saves quota!).
-  post_task_timeout_s: 4
+  post_task_timeout_s: 5
 
 personality: >
   You are AAKI, a fast, minimal personal desktop voice assistant for {user_name}.

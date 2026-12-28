@@ -35,7 +35,7 @@
                                                     Edit Configs, Quit AAKI
 - Auto-hide (Alexa flow):  When idle and done with all tasks, AAKI closes
                            its live voice session cleanly and dissolves into
-                           the background 4s later (0% UI CPU, ZERO Gemini
+                           the background 5s later (0% UI CPU, ZERO Gemini
                            Live listening while hidden!). Say "AAKI", press
                            Ctrl + Space, or click the tray icon to wake it.
                            Say "stay on screen" to pin it, or "disappear" /
@@ -48,8 +48,8 @@
                            (24px margin, multi-monitor safe). Saying "AAKI"
                            triggers an instant silver-cyan acknowledge ring
                            before the Gemini WebSocket finishes connecting.
-- Multi-turn chat:         Stays open naturally until 5s of real silence
-                           (4s after finishing a quick task like setting a
+- Multi-turn chat:         Stays open naturally until 8s of real silence
+                           (5s after finishing a quick task like setting a
                            timer, so the timer keeps ticking locally at ZERO
                            API quota cost!).
 - Return to idle early:    Say "bye", "thanks, that's all", or "go to sleep"
@@ -197,7 +197,7 @@
 7. YOUR LOCAL FILES (RIGHT-CLICK ORB TO EDIT)
 ---------------------------------------------
   config.yaml    -> Name, voice (Charon/Aoede/Fenrir/Kore/Puck), city,
-                    hotkeys, idle timeout (5s / 4s post-task), echo guard,
+                    hotkeys, idle timeout (8s / 5s post-task), echo guard,
                     wake aliases, orb size/auto-hide, personality prompt.
   routines.yaml  -> Your custom voice macros.
   memory.json    -> Facts AAKI remembers about you (never uploaded to GitHub).
