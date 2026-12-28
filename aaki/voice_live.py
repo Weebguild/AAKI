@@ -94,6 +94,7 @@ class GeminiLiveEngine:
             on_hide_now=self._request_hide,
             on_vision_change=self.set_vision_mode,
             on_preview_state=self._on_preview_state,
+            get_key_status=self.get_key_status,
         )
 
     @staticmethod
@@ -133,6 +134,27 @@ class GeminiLiveEngine:
     @property
     def muted(self) -> bool:
         return self._muted
+
+    def get_key_status(self) -> dict[str, Any]:
+        keys = get_api_keys()
+        total = len(keys)
+        now = time.time()
+        cooling = [i + 1 for i, k in enumerate(keys) if now < self._key_cooldowns.get(self._key_hash(k), 0.0)]
+        active = self._last_key_index if 1 <= self._last_key_index <= total else (1 if total else 0)
+        avail = total - len(cooling)
+        summary = (
+            f"API key #{active} of {total}"
+            + (f" ({len(cooling)} cooling down: {', '.join(f'#{n}' for n in cooling)})" if cooling else " (all keys ready)")
+            if total
+            else "No API keys configured"
+        )
+        return {
+            "active_key_number": active,
+            "total_keys": total,
+            "available_keys": avail,
+            "cooling_down_keys": cooling,
+            "summary": summary,
+        }
 
     def _ordered_available_keys(self) -> list[tuple[int, str]]:
         keys = get_api_keys()

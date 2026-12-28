@@ -311,6 +311,7 @@ class ToolExecutor:
         on_hide_now: Callable[[], None] | None = None,
         on_vision_change: Callable[[bool], None] | None = None,
         on_preview_state: Callable[[str, float], None] | None = None,
+        get_key_status: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self.timers = timers
         self.reminders = reminders
@@ -321,6 +322,7 @@ class ToolExecutor:
         self.on_hide_now = on_hide_now
         self.on_vision_change = on_vision_change
         self.on_preview_state = on_preview_state
+        self.get_key_status = get_key_status
 
     def declarations(self) -> list[dict[str, Any]]:
         """Ultra-lean tool schema (34 tools, zero bloat)."""
@@ -356,7 +358,7 @@ class ToolExecutor:
             {"name": "check_inbox", "description": "Check or search Gmail inbox (read-only). Provide query to search by sender/subject.", "parameters": {"type": "OBJECT", "properties": {"limit": {"type": "INTEGER"}, "unread_only": {"type": "BOOLEAN"}, "query": {"type": "STRING"}}}},
             {"name": "draft_email", "description": "Save a draft email in Gmail Drafts (never sends automatically).", "parameters": {"type": "OBJECT", "properties": {"to": {"type": "STRING"}, "subject": {"type": "STRING"}, "body": {"type": "STRING"}}, "required": ["to", "subject", "body"]}},
             {"name": "orb_visibility", "description": "Control orb mode: pin (stay visible), hide (end chat & dissolve immediately on disappear/vanish/go away), ghost (click-through mode so mouse clicks pass beneath the orb), or solid (exit ghost mode).", "parameters": {"type": "OBJECT", "properties": {"mode": {"type": "STRING"}}, "required": ["mode"]}},
-            {"name": "get_aaki_diagnostics", "description": "Inspect AAKI's health: config, API key count, Gmail status, wake-word model, and logs.", "parameters": {"type": "OBJECT", "properties": {}}},
+            {"name": "get_aaki_diagnostics", "description": "Inspect AAKI's health: active API key number out of total keys, cooldown status, Gmail status, wake-word model, config, and logs.", "parameters": {"type": "OBJECT", "properties": {}}},
             {"name": "preview_state", "description": "Visually simulate an orb state for N seconds (default 10) without changing real behavior: idle, connecting, listening, thinking, speaking, muted, error, vision, timer, appear, or disappear.", "parameters": {"type": "OBJECT", "properties": {"state": {"type": "STRING"}, "seconds": {"type": "NUMBER"}}, "required": ["state"]}},
             {"name": "go_to_sleep", "description": "End voice session and return to idle after reply (on bye/stop listening).", "parameters": {"type": "OBJECT", "properties": {}}},
         ]
@@ -639,10 +641,16 @@ class ToolExecutor:
             for line in lines[-60:]:
                 if "WARNING" in line or "ERROR" in line or "Traceback" in line:
                     recent_issues.append(line[:200])
+        key_status = (
+            self.get_key_status()
+            if self.get_key_status
+            else {"active_key_number": 0, "total_keys": len(get_api_keys()), "cooling_down_keys": []}
+        )
         return {
             "ok": True,
             "api_key_configured": bool(get_api_key()),
             "api_keys_count": len(get_api_keys()),
+            "api_key_status": key_status,
             "gmail_configured": gmail_tool.is_configured(),
             "model": cfg.get("model", "gemini-live-1"),
             "voice": cfg.get("voice", "Charon"),

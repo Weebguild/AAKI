@@ -169,6 +169,7 @@ def build_system_instruction(cfg: dict[str, Any]) -> str:
         f"power_action (lock/sleep), get_weather, web_search, get_clipboard, clipboard_write (dictate/type/paste into text box), open_path (folder or VS Code), "
         f"search_files, organize_downloads, git_status, look_at_screen, vision_mode, set_timer, adjust_timer, control_timer, "
         f"reminder, add_note, memory, run_routine, check_inbox (incl. search query), draft_email, orb_visibility, preview_state, get_aaki_diagnostics, go_to_sleep.\n"
+        f"- Self-diagnostics: if asked what API key you're on, how many keys remain, or if something is wrong, call get_aaki_diagnostics and state the exact key number out of total.\n"
         f"- Dictation / typing: when the user asks you to type, dictate, write in the text box, or reply in the focused input, "
         f"clean up punctuation naturally and call clipboard_write(text=..., auto_paste=true, press_enter=...) directly "
         f"(set replace_all=true if they say replace/clear first; set press_enter=true if they say send/submit/hit enter). Keep your spoken confirmation very brief.\n"
