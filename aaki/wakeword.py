@@ -6,13 +6,17 @@ Automatically pauses while an active Gemini Live session is running.
 
 from __future__ import annotations
 
+import ctypes
 import json
 import logging
 import shutil
+import sys
 import threading
 import time
 import urllib.request
+import uuid
 import zipfile
+from ctypes import POINTER, byref, c_float, c_void_p, cast, wintypes
 from pathlib import Path
 from typing import Callable
 
@@ -50,6 +54,102 @@ def _ensure_model() -> Path | None:
     return None
 
 
+class _GUID(ctypes.Structure):
+    _fields_ = [
+        ("Data1", wintypes.DWORD),
+        ("Data2", wintypes.WORD),
+        ("Data3", wintypes.WORD),
+        ("Data4", ctypes.c_ubyte * 8),
+    ]
+
+
+def _guid(text: str) -> _GUID:
+    u = uuid.UUID(text)
+    return _GUID(u.time_low, u.time_mid, u.time_hi_version, (ctypes.c_ubyte * 8)(*u.bytes[8:]))
+
+
+_CLSID_MMDeviceEnumerator = _guid("BCDE0395-E52F-467C-8E3D-C4579291692E")
+_IID_IMMDeviceEnumerator = _guid("A95664D2-9614-4F35-A746-DE8DB63617E6")
+_IID_IAudioMeterInformation = _guid("C02216F6-8C67-4B5B-9D00-D008E73E0064")
+
+
+class _SpeakerPeakMeter:
+    """Zero-dependency Win32 WASAPI reader for default speaker output peak (0.0..1.0)."""
+
+    def __init__(self) -> None:
+        self._meter = c_void_p()
+        self._get_peak = None
+        self._next_refresh = 0.0
+        self._com_ready = False
+
+    def _release(self) -> None:
+        if self._meter:
+            try:
+                vt = cast(self._meter, POINTER(POINTER(c_void_p))).contents
+                rel = ctypes.WINFUNCTYPE(ctypes.c_ulong, c_void_p)(vt[2])
+                rel(self._meter)
+            except Exception:
+                pass
+            self._meter = c_void_p()
+        self._get_peak = None
+
+    def _refresh(self) -> None:
+        self._release()
+        if sys.platform != "win32":
+            return
+        try:
+            ole32 = ctypes.windll.ole32
+            if not self._com_ready:
+                ole32.CoInitialize(None)
+                self._com_ready = True
+            enum_ptr = c_void_p()
+            hr = ole32.CoCreateInstance(
+                byref(_CLSID_MMDeviceEnumerator), None, 23, byref(_IID_IMMDeviceEnumerator), byref(enum_ptr)
+            )
+            if hr != 0 or not enum_ptr:
+                return
+            try:
+                ev = cast(enum_ptr, POINTER(POINTER(c_void_p))).contents
+                get_def = ctypes.WINFUNCTYPE(ctypes.c_long, c_void_p, ctypes.c_int, ctypes.c_int, POINTER(c_void_p))(ev[4])
+                dev_ptr = c_void_p()
+                if get_def(enum_ptr, 0, 1, byref(dev_ptr)) != 0 or not dev_ptr:
+                    return
+                try:
+                    dv = cast(dev_ptr, POINTER(POINTER(c_void_p))).contents
+                    activate = ctypes.WINFUNCTYPE(
+                        ctypes.c_long, c_void_p, POINTER(_GUID), wintypes.DWORD, c_void_p, POINTER(c_void_p)
+                    )(dv[3])
+                    meter_ptr = c_void_p()
+                    if activate(dev_ptr, byref(_IID_IAudioMeterInformation), 23, None, byref(meter_ptr)) == 0 and meter_ptr:
+                        mv = cast(meter_ptr, POINTER(POINTER(c_void_p))).contents
+                        self._meter = meter_ptr
+                        self._get_peak = ctypes.WINFUNCTYPE(ctypes.c_long, c_void_p, POINTER(c_float))(mv[3])
+                finally:
+                    rel_d = ctypes.WINFUNCTYPE(ctypes.c_ulong, c_void_p)(cast(dev_ptr, POINTER(POINTER(c_void_p))).contents[2])
+                    rel_d(dev_ptr)
+            finally:
+                rel_e = ctypes.WINFUNCTYPE(ctypes.c_ulong, c_void_p)(cast(enum_ptr, POINTER(POINTER(c_void_p))).contents[2])
+                rel_e(enum_ptr)
+        except Exception:
+            self._release()
+
+    def peak(self) -> float:
+        now = time.monotonic()
+        if now >= self._next_refresh or self._get_peak is None:
+            self._refresh()
+            self._next_refresh = now + 4.0
+        if self._get_peak is None or not self._meter:
+            return 0.0
+        val = c_float(0.0)
+        if self._get_peak(self._meter, byref(val)) != 0:
+            self._next_refresh = 0.0
+            return 0.0
+        return float(val.value)
+
+    def close(self) -> None:
+        self._release()
+
+
 class WakeWordListener:
     """Energy-gated offline Vosk listener for custom wake words (default: 'AAKI')."""
 
@@ -59,11 +159,13 @@ class WakeWordListener:
         on_wake: Callable[[], None],
         is_paused: Callable[[], bool],
         sample_rate: int = 16000,
+        ignore_speaker_audio: bool = True,
     ) -> None:
         self._aliases = [a.strip().lower() for a in aliases if a.strip()] or ["aaki", "aki"]
         self._on_wake = on_wake
         self._is_paused = is_paused
         self._sample_rate = sample_rate
+        self._ignore_speaker_audio = bool(ignore_speaker_audio)
 
         self._enabled = True
         self._stop = threading.Event()
@@ -133,58 +235,79 @@ class WakeWordListener:
             log.warning("Vosk initialization failed: %s", exc)
             return
 
-        log.info("Wake-word listener ready for: %s", ", ".join(self._aliases))
+        log.info(
+            "Wake-word listener ready for: %s (ignore_speaker_audio=%s)",
+            ", ".join(self._aliases),
+            self._ignore_speaker_audio,
+        )
         block = int(self._sample_rate * 0.1)  # 100 ms chunks = fewer wakeups = lower battery
         rms_threshold = 240.0  # int16 RMS gate tuned for quiet laptop mic arrays
+        speaker_peak_threshold = 0.025  # Ignore wake word while speakers play media/speech
+        speaker_hang_s = 0.65
+        spk_meter = _SpeakerPeakMeter() if self._ignore_speaker_audio else None
         hang_until = 0.0
+        spk_hang_until = 0.0
         speech_streak = 0
 
-        while not self._stop.is_set():
-            if not self._enabled or self._is_paused():
-                time.sleep(0.25)
-                continue
+        try:
+            while not self._stop.is_set():
+                if not self._enabled or self._is_paused():
+                    time.sleep(0.25)
+                    continue
 
-            # Fresh recognizer + brief post-session cooldown so closing audio never re-wakes AAKI
-            rec.Reset()
-            self._cooldown_until = max(self._cooldown_until, time.monotonic() + 2.0)
+                # Fresh recognizer + brief post-session cooldown so closing audio never re-wakes AAKI
+                rec.Reset()
+                self._cooldown_until = max(self._cooldown_until, time.monotonic() + 2.0)
 
-            try:
-                with sd.InputStream(
-                    samplerate=self._sample_rate,
-                    channels=1,
-                    dtype="int16",
-                    blocksize=block,
-                ) as stream:
-                    while not self._stop.is_set() and self._enabled and not self._is_paused():
-                        data, _ = stream.read(block)
-                        now = time.monotonic()
-                        if now < self._cooldown_until:
-                            continue
-                        arr = data[:, 0].astype(np.float32)
-                        if not arr.size:
-                            continue
-                        rms = float(np.sqrt(np.mean(arr * arr)))
-                        peak = float(np.max(np.abs(arr)))
-                        crest = peak / (rms + 1e-6)
-                        # Reject sharp keyboard key-click transients (high crest factor)
-                        if rms >= rms_threshold and crest < 7.5:
-                            speech_streak += 1
-                            if speech_streak >= 2:  # >=200 ms sustained voice before running Vosk
-                                hang_until = now + 0.9
-                        else:
-                            speech_streak = 0
-                        if now > hang_until:
-                            continue
-                        pcm = data.tobytes()
-                        if rec.AcceptWaveform(pcm):
-                            res = json.loads(rec.Result())
-                            text = res.get("text", "")
-                            # Ignore noisy [unk]-polluted single words
-                            if self._matches(text):
-                                rec.Reset()
-                                self._cooldown_until = now + 3.5
-                                log.info("Wake word detected: %r", text)
-                                self._on_wake()
-            except Exception as exc:
-                log.warning("Wake-word stream error: %s", exc)
-                time.sleep(1.0)
+                try:
+                    with sd.InputStream(
+                        samplerate=self._sample_rate,
+                        channels=1,
+                        dtype="int16",
+                        blocksize=block,
+                    ) as stream:
+                        while not self._stop.is_set() and self._enabled and not self._is_paused():
+                            data, _ = stream.read(block)
+                            now = time.monotonic()
+                            if now < self._cooldown_until:
+                                continue
+                            # Block anything coming out of the laptop speakers (videos, music, calls)
+                            if spk_meter is not None:
+                                if spk_meter.peak() >= speaker_peak_threshold:
+                                    spk_hang_until = now + speaker_hang_s
+                                if now < spk_hang_until:
+                                    speech_streak = 0
+                                    hang_until = 0.0
+                                    rec.Reset()
+                                    continue
+                            arr = data[:, 0].astype(np.float32)
+                            if not arr.size:
+                                continue
+                            rms = float(np.sqrt(np.mean(arr * arr)))
+                            peak = float(np.max(np.abs(arr)))
+                            crest = peak / (rms + 1e-6)
+                            # Reject sharp keyboard key-click transients (high crest factor)
+                            if rms >= rms_threshold and crest < 7.5:
+                                speech_streak += 1
+                                if speech_streak >= 2:  # >=200 ms sustained voice before running Vosk
+                                    hang_until = now + 0.9
+                            else:
+                                speech_streak = 0
+                            if now > hang_until:
+                                continue
+                            pcm = data.tobytes()
+                            if rec.AcceptWaveform(pcm):
+                                res = json.loads(rec.Result())
+                                text = res.get("text", "")
+                                # Ignore noisy [unk]-polluted single words
+                                if self._matches(text):
+                                    rec.Reset()
+                                    self._cooldown_until = now + 3.5
+                                    log.info("Wake word detected: %r", text)
+                                    self._on_wake()
+                except Exception as exc:
+                    log.warning("Wake-word stream error: %s", exc)
+                    time.sleep(1.0)
+        finally:
+            if spk_meter is not None:
+                spk_meter.close()

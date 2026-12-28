@@ -14,7 +14,9 @@
 2. HOW TO TALK TO AAKI
 ----------------------
 - Wake Word (Hands-free):  Say "AAKI" or "Hey AAKI".
-                           (Offline Vosk grammar listener, <1% CPU idle.)
+                           (Offline Vosk grammar listener, <1% CPU idle;
+                           ignores laptop speaker audio via WASAPI meter so
+                           videos/music/calls won't wake AAKI up!)
 - Keyboard Shortcut:       Ctrl + Space          -> Start / stop voice
                            Ctrl + Shift + Space  -> Start voice + share screen
                            Ctrl + Alt + Space    -> Dedicated verbatim dictation

@@ -142,6 +142,7 @@ def main() -> int:
         on_wake=lambda: orb_ref[0].wake_detected.emit() if orb_ref else None,
         is_paused=lambda: engine.active or dictation.active,
         sample_rate=int(audio_cfg.get("input_sample_rate", 16000)),
+        ignore_speaker_audio=bool(audio_cfg.get("ignore_speaker_audio", True)),
     )
 
     def toggle_wake() -> bool:

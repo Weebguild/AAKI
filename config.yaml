@@ -33,6 +33,9 @@ audio:
   input_sample_rate: 16000
   output_sample_rate: 24000
   chunk_ms: 40
+  # Ignore wake word whenever laptop speakers are playing audio (videos, music, calls).
+  # Uses zero-dep Windows WASAPI peak meter; set false on headphones if desired.
+  ignore_speaker_audio: true
   # Smart echo guard: blocks laptop speaker echo while AAKI talks so it never cuts itself off.
   # On headphones, set echo_guard: false (or barge_in_enabled: true) to talk over AAKI hands-free.
   echo_guard: true
