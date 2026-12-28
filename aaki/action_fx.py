@@ -12,19 +12,19 @@ import math
 import numpy as np
 
 ACTION_DURATIONS: dict[str, float] = {
-    "volume_up": 0.62,
-    "volume_down": 0.62,
-    "mute": 0.78,
-    "unmute": 0.72,
-    "play": 0.66,
-    "pause": 0.76,
-    "next": 0.56,
-    "previous": 0.56,
-    "brightness_up": 0.68,
-    "brightness_down": 0.68,
-    "dictate_start": 0.50,
-    "paste": 0.68,
-    "confirm": 0.62,
+    "volume_up": 0.82,
+    "volume_down": 0.82,
+    "mute": 1.00,
+    "unmute": 0.92,
+    "play": 0.86,
+    "pause": 0.98,
+    "next": 0.74,
+    "previous": 0.74,
+    "brightness_up": 0.88,
+    "brightness_down": 0.88,
+    "dictate_start": 0.68,
+    "paste": 0.88,
+    "confirm": 0.82,
 }
 
 
