@@ -210,25 +210,51 @@ class WakeWordListener:
     def stop(self) -> None:
         self._stop.set()
 
-    def _matches(self, text: str) -> bool:
+    def _matches(self, text: str, result_words: list[dict] | None = None) -> tuple[bool, float]:
         t = text.strip().lower()
         if not t:
-            return False
-        # Strip [unk] noise tokens so random speech ending in 'oki' doesn't false-trigger
-        tokens = [w for w in t.split() if w != "[unk]"]
+            return False, 0.0
+        raw_tokens = t.split()
+        unk_count = raw_tokens.count("[unk]")
+        # Long [unk]-heavy background chatter is never a direct wake call
+        if unk_count > 2:
+            return False, 0.0
+        tokens = [w for w in raw_tokens if w != "[unk]"]
         if not tokens:
-            return False
+            return False, 0.0
         cleaned = " ".join(tokens)
-        if "[unk]" in t and len(tokens) == 1 and tokens[0] in ("oki", "ah"):
-            return False
         words = set(tokens)
+
+        matched_phrase = ""
         for alias in self._aliases:
             if " " in alias:
                 if alias in cleaned:
-                    return True
+                    matched_phrase = alias
+                    break
             elif alias in words:
-                return True
-        return False
+                matched_phrase = alias
+                break
+        if not matched_phrase:
+            return False, 0.0
+
+        # Check Vosk word-level confidence so forced grammar guesses don't false-wake!
+        confs: list[float] = []
+        if result_words:
+            target_set = set(matched_phrase.split())
+            confs = [
+                float(item.get("conf", 0.0))
+                for item in result_words
+                if str(item.get("word", "")).lower() in target_set
+            ]
+        min_conf = min(confs) if confs else 1.0
+        # Multi-word clean wake ("hey aki") is already strict; single-word / [unk]-mixed needs higher confidence
+        if unk_count > 0:
+            threshold = 0.88
+        elif " " in matched_phrase:
+            threshold = 0.65
+        else:
+            threshold = 0.74
+        return (min_conf >= threshold), min_conf
 
     def _match_offline_command(self, text: str) -> str | None:
         cleaned = " ".join(w for w in text.strip().lower().split() if w != "[unk]")
@@ -269,6 +295,7 @@ class WakeWordListener:
 
             grammar = json.dumps(self._aliases + list(self._cmd_phrases.keys()) + ["[unk]"])
             rec = KaldiRecognizer(model, self._sample_rate, grammar)
+            rec.SetWords(True)
         except Exception as exc:
             log.warning("Vosk initialization failed: %s", exc)
             return
@@ -279,7 +306,7 @@ class WakeWordListener:
             self._ignore_speaker_audio,
         )
         block = int(self._sample_rate * 0.1)  # 100 ms chunks = fewer wakeups = lower battery
-        rms_threshold = 240.0  # int16 RMS gate tuned for quiet laptop mic arrays
+        rms_threshold = 300.0  # int16 RMS gate: ignores distant murmur, catches normal voice
         speaker_peak_threshold = 0.025  # Ignore wake word while speakers play media/speech
         speaker_hang_s = 0.65
         spk_meter = _SpeakerPeakMeter() if self._ignore_speaker_audio else None
@@ -337,6 +364,7 @@ class WakeWordListener:
                             if rec.AcceptWaveform(pcm):
                                 res = json.loads(rec.Result())
                                 text = res.get("text", "")
+                                res_words = res.get("result")
                                 # Check instant offline commands first (0 API tokens!)
                                 cmd = self._match_offline_command(text)
                                 if cmd and self._on_offline_command:
@@ -345,12 +373,15 @@ class WakeWordListener:
                                     log.info("Offline command detected: %r -> %s (0 tokens)", text, cmd)
                                     self._on_offline_command(cmd)
                                     continue
-                                # Ignore noisy [unk]-polluted single words
-                                if self._matches(text):
+                                # Confidence-gated wake word check (blocks false wakes, stays snappy!)
+                                ok, conf = self._matches(text, res_words)
+                                if ok:
                                     rec.Reset()
                                     self._cooldown_until = now + 3.5
-                                    log.info("Wake word detected: %r", text)
+                                    log.info("Wake word detected: %r (conf=%.2f)", text, conf)
                                     self._on_wake()
+                                elif text and any(w != "[unk]" for w in text.split()):
+                                    log.info("Ignored low-confidence wake guess: %r (conf=%.2f)", text, conf)
                 except Exception as exc:
                     log.warning("Wake-word stream error: %s", exc)
                     time.sleep(1.0)
