@@ -339,7 +339,7 @@ class ToolExecutor:
             {"name": "get_weather", "description": "Get current weather for a city (defaults to configured city).", "parameters": {"type": "OBJECT", "properties": {"city": {"type": "STRING"}}}},
             {"name": "web_search", "description": "Search the live web using DuckDuckGo.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "max_results": {"type": "INTEGER"}}, "required": ["query"]}},
             {"name": "get_clipboard", "description": "Read current text from the Windows clipboard.", "parameters": {"type": "OBJECT", "properties": {}}},
-            {"name": "clipboard_write", "description": "Copy text to clipboard; set auto_paste=true to also press Ctrl+V into the active window.", "parameters": {"type": "OBJECT", "properties": {"text": {"type": "STRING"}, "auto_paste": {"type": "BOOLEAN"}}, "required": ["text"]}},
+            {"name": "clipboard_write", "description": "Type/dictate text into the active text box or copy to clipboard. Set auto_paste=true (default for typing/dictating) to paste into the focused text box while preserving the existing clipboard. Options: replace_all=true (Ctrl+A first), press_enter=true (submit/send after typing).", "parameters": {"type": "OBJECT", "properties": {"text": {"type": "STRING"}, "auto_paste": {"type": "BOOLEAN"}, "replace_all": {"type": "BOOLEAN"}, "press_enter": {"type": "BOOLEAN"}, "restore_clipboard": {"type": "BOOLEAN"}}, "required": ["text"]}},
             {"name": "open_path", "description": "Open a folder or local project (downloads, documents, desktop, aaki, portfolio, or path). Set in_vscode=true to open in VS Code.", "parameters": {"type": "OBJECT", "properties": {"target": {"type": "STRING"}, "in_vscode": {"type": "BOOLEAN"}}, "required": ["target"]}},
             {"name": "search_files", "description": "Search files by partial name in a folder (default downloads).", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "folder": {"type": "STRING"}}, "required": ["query"]}},
             {"name": "organize_downloads", "description": "Sort Downloads into category subfolders. Use dry_run=true first to preview.", "parameters": {"type": "OBJECT", "properties": {"dry_run": {"type": "BOOLEAN"}}}},
@@ -913,16 +913,50 @@ class ToolExecutor:
                     return child
         return scratch / raw
 
-    def _tool_paste_text(self, text: str) -> dict[str, Any]:
+    def _tool_paste_text(
+        self,
+        text: str,
+        replace_all: bool = False,
+        press_enter: bool = False,
+        restore_clipboard: bool = True,
+    ) -> dict[str, Any]:
+        old_clip: str | None = None
+        if restore_clipboard:
+            try:
+                old_clip = pyperclip.paste()
+            except Exception:
+                old_clip = None
         pyperclip.copy(text)
-        time.sleep(0.08)
+        time.sleep(0.06)
         user32 = ctypes.windll.user32
-        vk_ctrl, vk_v = 0x11, 0x56
+        vk_ctrl, vk_a, vk_v, vk_enter = 0x11, 0x41, 0x56, 0x0D
+        if replace_all:
+            user32.keybd_event(vk_ctrl, 0, 0, 0)
+            user32.keybd_event(vk_a, 0, 0, 0)
+            user32.keybd_event(vk_a, 0, _KEYEVENTF_KEYUP, 0)
+            user32.keybd_event(vk_ctrl, 0, _KEYEVENTF_KEYUP, 0)
+            time.sleep(0.04)
         user32.keybd_event(vk_ctrl, 0, 0, 0)
         user32.keybd_event(vk_v, 0, 0, 0)
         user32.keybd_event(vk_v, 0, _KEYEVENTF_KEYUP, 0)
         user32.keybd_event(vk_ctrl, 0, _KEYEVENTF_KEYUP, 0)
-        return {"ok": True, "pasted_chars": len(text)}
+        if press_enter:
+            time.sleep(0.06)
+            user32.keybd_event(vk_enter, 0, 0, 0)
+            user32.keybd_event(vk_enter, 0, _KEYEVENTF_KEYUP, 0)
+        if restore_clipboard and old_clip is not None:
+            time.sleep(0.14)
+            try:
+                pyperclip.copy(old_clip)
+            except Exception:
+                pass
+        return {
+            "ok": True,
+            "typed_chars": len(text),
+            "replaced": bool(replace_all),
+            "pressed_enter": bool(press_enter),
+            "clipboard_restored": bool(restore_clipboard and old_clip is not None),
+        }
 
     def _tool_search_youtube(self, query: str) -> dict[str, Any]:
         from urllib.parse import quote_plus
@@ -1076,8 +1110,22 @@ class ToolExecutor:
         subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"])
         return {"ok": True, "sleeping": True}
 
-    def _tool_clipboard_write(self, text: str, auto_paste: bool = False) -> dict[str, Any]:
-        return self._tool_paste_text(text) if auto_paste else self._tool_set_clipboard(text)
+    def _tool_clipboard_write(
+        self,
+        text: str,
+        auto_paste: bool = False,
+        replace_all: bool = False,
+        press_enter: bool = False,
+        restore_clipboard: bool = True,
+    ) -> dict[str, Any]:
+        if auto_paste or replace_all or press_enter:
+            return self._tool_paste_text(
+                text,
+                replace_all=replace_all,
+                press_enter=press_enter,
+                restore_clipboard=restore_clipboard,
+            )
+        return self._tool_set_clipboard(text)
 
     def _tool_control_timer(self, action: str) -> dict[str, Any]:
         act = action.strip().lower()

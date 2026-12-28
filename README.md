@@ -83,7 +83,7 @@ Procedural HiDPI shaders in pure NumPy—no videos, no image sequences, silky-sm
 | **Screen & Vision** | *"What's on my screen?"*, *"Watch my screen"* (continuous Vision Mode), *"Take a screenshot"* (`Pictures\AAKI\`) |
 | **Web & Weather** | *"Search the web for..."*, *"Summarize this URL..."*, *"What's the weather?"*, *"Check CPU, RAM & battery"* |
 | **Gmail (safe)** | *"Check my inbox"*, *"Search emails from..."*, *"Draft an email to..."* — **never sends automatically** |
-| **Files & Clipboard** | *"Find resume in Downloads"*, *"Summarize `file.md`"*, *"Explain what I just copied"*, *"Copy that"* |
+| **Files & Dictation** | *"Find resume in Downloads"*, *"Summarize `file.md`"*, *"Explain what I just copied"*, *"Type / dictate ..."*, *"Type ... and hit enter"*, *"Replace this box with ..."* (preserves your clipboard) |
 | **Timers** | *"Set a 5-min timer"*, *"Add 2 min"*, *"Take off 30 s"*, *"Pause / resume / cancel"* — plays `timer_complete.mp3` at `0` |
 | **Reminders** | *"Every weekday at 9 AM stretch"*, *"Drink water every 2h, high priority"*, *"Snooze 15 min"*, *"What's due today?"*, *"Mark water done"*, *"Clear done"* |
 | **Memory & Notes** | *"Remember that..."*, *"Forget..."*, *"Note: ..."* (stored locally in `memory.json` & `notes.md`) |
