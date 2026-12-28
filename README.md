@@ -67,6 +67,7 @@ Procedural HiDPI shaders in pure NumPy—no videos, no image sequences, silky-sm
 | **Muted** | Frozen matte gunmetal sphere with brushed-silver lens slash |
 | **Error** | Agitated crimson/scarlet liquid-chrome orb (same fluid shader as speaking, red accent & restless unrest motion) |
 | **Appear / Disappear** | 60 FPS 23-droplet obsidian-silver ferrofluid split & merge (`SNAP` rupture, taut hum, liquid-tension recoil) |
+| **Action FX** | Kinetic liquid-chrome pulses (`aaki/action_fx.py`) on every action — swell/settle (volume), freeze/melt slash (mute/unmute), ripple & lean whip (play/pause/skip), pearl bloom (brightness), confirm rim (tools/paste) |
 | **Vision Mode** | Fluid alien magnetic-lens eye with morphing void pupil, warped flow lines & RGB chromatic shockwaves |
 | **Timer Mode** | 5-band refractive crystal-sphere countdown with spring reactions & golden bloom at `0` |
 
@@ -113,6 +114,7 @@ aaki/
   vision_shader.py   Fluid alien magnetic-lens Vision Mode shader
   timer_shader.py    5-band refractive crystal-sphere timer shader
   dissolve_shader.py 60 FPS 23-droplet ferrofluid appear/disappear shader
+  action_fx.py       Design 1 kinetic liquid-chrome action feedback overlays
   voice_live.py      Gemini Live WebSocket engine with API key fallback pool
   dictation.py       Dedicated Gemini Flash verbatim dictation + paste + chime
   wakeword.py        Energy-gated offline Vosk wake-word listener

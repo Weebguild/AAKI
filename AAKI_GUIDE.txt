@@ -77,6 +77,11 @@
                  (aaki/dissolve_shader.py): 4 hero lobes, 7 neck beads & 12
                  micro-pearls in obsidian-silver chrome with taut hum, SNAP
                  rupture/merge & silky liquid-tension recoil
+  - Action FX:   Design 1 kinetic surface choreography (aaki/action_fx.py):
+                 physical swell/settle, lean & specular whip, freeze/melt,
+                 vertical pause bars, and emerald-cyan confirm rim pulse on
+                 volume, mute/unmute, play/pause, skip, brightness, paste &
+                 tool actions — all in the same liquid-chrome language.
   - Vision Mode: Separate magnetic-lens shader (aaki/vision_shader.py)
                  with fluid alien full-orb contour morphing synced to voice
                  energy, morphing dark void pupil, domain-warped laminar flow

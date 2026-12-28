@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 import numpy as np
 
+from aaki.action_fx import ACTION_DURATIONS, ActionFX
 from aaki.config import CONFIG_PATH, MEMORY_PATH, ROOT_DIR, ROUTINES_PATH, load_state, save_state
 from aaki.dissolve_shader import MetaballTransitionShader
 from aaki.orb_shader import STATE_PRESETS, LiquidOrbShader, OrbParams, lerp_params
@@ -37,6 +38,7 @@ class OrbWidget(QWidget):
     hide_requested = Signal()
     vision_changed = Signal(bool)
     preview_requested = Signal(str, float)
+    action_triggered = Signal(str)
 
     def __init__(
         self,
@@ -84,6 +86,10 @@ class OrbWidget(QWidget):
         self._vision_shader = VisionLensShader(size=int(round(self._canvas * self._dpr)))
         self._timer_shader = TimerLensShader(size=int(round(self._canvas * self._dpr)))
         self._dissolve_shader = MetaballTransitionShader(size=int(round(self._canvas * self._dpr)))
+        self._action_fx = ActionFX(size=int(round(self._canvas * self._dpr)))
+        self._fx_action: str = ""
+        self._fx_start: float = 0.0
+        self._fx_dur: float = 0.65
         self._params = OrbParams(**STATE_PRESETS["idle"].__dict__)
         self._t = 0.0
         self._t_wall = 0.0
@@ -149,6 +155,7 @@ class OrbWidget(QWidget):
         self.hide_requested.connect(self.hide_now)
         self.vision_changed.connect(self.set_vision_active)
         self.preview_requested.connect(self.start_preview)
+        self.action_triggered.connect(self.trigger_action)
 
         self._anim = QTimer(self)
         self._anim.timeout.connect(self._tick)
@@ -314,6 +321,17 @@ class OrbWidget(QWidget):
             self._vis_dir = -1
             self._vis_elapsed = 0.0
 
+    def trigger_action(self, action: str) -> None:
+        """Play a brief Design 1 kinetic surface choreography pulse on the orb."""
+        act = action.strip().lower()
+        if not act:
+            return
+        self._fx_action = act
+        self._fx_start = time.monotonic()
+        self._fx_dur = ACTION_DURATIONS.get(act, 0.62)
+        self.appear()
+        self.update()
+
     def start_preview(self, state: str, seconds: float = 10.0) -> None:
         """Visually simulate any orb state for `seconds` without changing real behavior."""
         st = state.strip().lower()
@@ -410,7 +428,10 @@ class OrbWidget(QWidget):
     def _tick(self) -> None:
         now = time.monotonic()
         previewing = bool(self._preview_state) and now < self._preview_until
-        fast_mode = self._vis_dir in (1, -1) or (
+        fx_active = bool(self._fx_action) and (now - self._fx_start) < self._fx_dur
+        if self._fx_action and not fx_active:
+            self._fx_action = ""
+        fast_mode = self._vis_dir in (1, -1) or fx_active or (
             previewing and self._preview_state in ("appear", "disappear", "dissolve")
         )
         target_ms = 16 if fast_mode else 33
@@ -651,18 +672,28 @@ class OrbWidget(QWidget):
             ).astype(np.float32)
             blend = vm * vm * (3.0 - 2.0 * vm)
             frame = np.clip((1.0 - blend) * f_orb + blend * f_vis, 0, 255).astype(np.uint8)
+        # Apply Design 1 kinetic surface choreography pulse if active (zero cost when idle)
+        fx_sx, fx_sy, fx_dx, fx_dy = 1.0, 1.0, 0.0, 0.0
+        if self._fx_action:
+            fx_u = (time.monotonic() - self._fx_start) / max(0.05, self._fx_dur)
+            if 0.0 < fx_u < 1.0:
+                frame = self._action_fx.apply(frame, self._fx_action, fx_u)
+                fx_sx, fx_sy, fx_dx, fx_dy = self._action_fx.transform_for(self._fx_action, fx_u)
+
         h, w, _ = frame.shape
         qimg = QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888)
         qimg.setDevicePixelRatio(self._dpr)
 
-        # Allow elastic snap/coil scale bounce during dramatic appear/disappear (+ live timer recoil)
+        # Allow elastic snap/coil scale bounce during dramatic appear/disappear (+ live timer recoil + action FX)
         s = max(0.18, self._vis) * (1.0 + self._timer_impulse * 0.11)
+        sx = s * fx_sx
+        sy = s * fx_sy
         cx = self.width() / 2.0
         cy = self.height() / 2.0
-        if abs(s - 1.0) > 0.005:
+        if abs(sx - 1.0) > 0.004 or abs(sy - 1.0) > 0.004 or abs(fx_dx) > 0.002 or abs(fx_dy) > 0.002:
             p.save()
-            p.translate(cx, cy)
-            p.scale(s, s)
+            p.translate(cx + fx_dx * self.width(), cy + fx_dy * self.height())
+            p.scale(sx, sy)
             p.translate(-cx, -cy)
             p.drawImage(0, 0, qimg)
             p.restore()

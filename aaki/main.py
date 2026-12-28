@@ -98,6 +98,10 @@ def main() -> int:
         if orb_ref:
             orb_ref[0].preview_requested.emit(state, seconds)
 
+    def on_action_fx(action: str) -> None:
+        if orb_ref:
+            orb_ref[0].action_triggered.emit(action)
+
     def on_start_dictation_from_voice(press_enter: bool = False) -> None:
         # Brief cue delay so "Go ahead." finishes cleanly before handing mic to dictation
         def _switch() -> None:
@@ -119,6 +123,7 @@ def main() -> int:
         on_vision_change=on_vision_change,
         on_preview_state=on_preview_state,
         on_start_dictation=on_start_dictation_from_voice,
+        on_action_fx=on_action_fx,
     )
 
     hk_cfg = cfg.get("hotkeys", {}) or {}
@@ -132,6 +137,7 @@ def main() -> int:
         on_done_chime=lambda: orb_ref[0].chime_requested.emit() if orb_ref else None,
         stop_live_if_active=lambda: engine.stop_session() if engine.active else None,
         on_return_to_live=lambda: engine.start_session(send_screen=False) if not engine.active else None,
+        on_action_fx=on_action_fx,
     )
 
     def quit_app() -> None:
@@ -153,16 +159,22 @@ def main() -> int:
     def on_offline_command(cmd: str) -> None:
         if cmd == "volume_up":
             engine._tools.execute("set_volume", {"action": "up"})
+            on_action_fx("volume_up")
         elif cmd == "volume_down":
             engine._tools.execute("set_volume", {"action": "down"})
+            on_action_fx("volume_down")
         elif cmd == "mute":
             engine._tools.execute("set_volume", {"action": "mute"})
+            on_action_fx("mute")
         elif cmd == "media_toggle":
             engine._tools.execute("media_control", {"action": "toggle"})
+            on_action_fx("play")
         elif cmd == "media_next":
             engine._tools.execute("media_control", {"action": "next"})
+            on_action_fx("next")
         elif cmd == "media_prev":
             engine._tools.execute("media_control", {"action": "previous"})
+            on_action_fx("previous")
         elif cmd == "hide":
             on_hide_now()
         elif cmd == "dictate":

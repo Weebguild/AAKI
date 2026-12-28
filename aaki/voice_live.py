@@ -15,6 +15,7 @@ import sounddevice as sd
 from google import genai
 from google.genai import types
 
+from aaki.action_fx import map_tool_to_action
 from aaki.config import build_system_instruction, get_api_keys, load_config, load_state, save_state
 from aaki.reminders import ReminderManager
 from aaki.tools import TimerManager, ToolExecutor, capture_screen_jpeg
@@ -49,6 +50,7 @@ class GeminiLiveEngine:
         on_vision_change: Callable[[bool], None] | None = None,
         on_preview_state: Callable[[str, float], None] | None = None,
         on_start_dictation: Callable[[bool], None] | None = None,
+        on_action_fx: Callable[[str], None] | None = None,
     ) -> None:
         self._on_state = on_state
         self._on_level = on_level
@@ -60,6 +62,7 @@ class GeminiLiveEngine:
         self._on_vision_change = on_vision_change
         self._on_preview_state = on_preview_state
         self._on_start_dictation = on_start_dictation
+        self._on_action_fx = on_action_fx
         self._vision_mode = False
         self._vision_pulse_timer: threading.Timer | None = None
         self._pending_sleep = False
@@ -562,6 +565,9 @@ class GeminiLiveEngine:
                                 for fc in tc.function_calls:
                                     if fc.name in _QUICK_TASKS and not self._vision_mode:
                                         self._post_task_done = True
+                                    fx_act = map_tool_to_action(fc.name, dict(fc.args or {}))
+                                    if fx_act and self._on_action_fx:
+                                        self._on_action_fx(fx_act)
                                     res = await asyncio.to_thread(
                                         self._tools.execute, fc.name, dict(fc.args or {})
                                     )

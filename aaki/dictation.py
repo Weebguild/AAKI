@@ -109,12 +109,14 @@ class DictationEngine:
         on_done_chime: Callable[[], None],
         stop_live_if_active: Callable[[], None] | None = None,
         on_return_to_live: Callable[[], None] | None = None,
+        on_action_fx: Callable[[str], None] | None = None,
     ) -> None:
         self._on_state = on_state
         self._on_level = on_level
         self._on_done_chime = on_done_chime
         self._stop_live_if_active = stop_live_if_active
         self._on_return_to_live = on_return_to_live
+        self._on_action_fx = on_action_fx
         self._return_to_live = False
         self._press_enter = False
         self._active = False
@@ -181,6 +183,8 @@ class DictationEngine:
         started_at = last_speech_at
 
         self._on_state("listening", "Dictating… (tap Ctrl+Alt+Space to paste)")
+        if self._on_action_fx:
+            self._on_action_fx("dictate_start")
         try:
             with sd.InputStream(
                 samplerate=_SAMPLE_RATE,
@@ -253,6 +257,8 @@ class DictationEngine:
         should_send = self._press_enter or auto_send
         _paste_preserving_clipboard(text, press_enter=should_send)
         self._on_done_chime()
+        if self._on_action_fx:
+            self._on_action_fx("paste")
         status = f"Sent ({len(text)} chars)" if should_send else f"Pasted ({len(text)} chars)"
         self._on_state("idle", status)
         should_return = self._return_to_live
