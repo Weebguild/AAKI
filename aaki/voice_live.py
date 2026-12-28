@@ -159,6 +159,8 @@ class GeminiLiveEngine:
             self._on_state("error", "Missing GEMINI_API_KEY in .env")
             return
         self._send_screen_on_start = send_screen
+        if send_screen and self._on_vision_change:
+            self._on_vision_change(True)
         self._active = True
         self._muted = False
         self._on_state("connecting", "Connecting to Gemini Live...")
@@ -208,16 +210,14 @@ class GeminiLiveEngine:
             self._on_state("muted" if self._muted else "listening", "Muted" if self._muted else "Listening")
         return self._muted
 
-    def _pulse_vision(self, seconds: float = 4.5) -> None:
-        if self._on_vision_change:
-            self._on_vision_change(True)
+    def _pulse_vision(self, seconds: float = 0.0) -> None:
+        # Keep the Vision lens shader active for the full session whenever AAKI sees the screen!
+        # It turns off cleanly when vision_mode(False) is called or the session ends.
         if self._vision_pulse_timer:
             self._vision_pulse_timer.cancel()
-        if not self._vision_mode:
-            t = threading.Timer(seconds, lambda: self._on_vision_change(False) if (self._on_vision_change and not self._vision_mode) else None)
-            t.daemon = True
-            self._vision_pulse_timer = t
-            t.start()
+            self._vision_pulse_timer = None
+        if self._on_vision_change:
+            self._on_vision_change(True)
 
     def set_vision_mode(self, enabled: bool) -> None:
         self._vision_mode = bool(enabled)
@@ -233,7 +233,7 @@ class GeminiLiveEngine:
                 self.send_screen()
 
     def send_screen(self) -> None:
-        self._pulse_vision(4.5)
+        self._pulse_vision()
         if not self._active or not self._loop or not self._session:
             return
         asyncio.run_coroutine_threadsafe(self._push_screen(), self._loop)
@@ -286,6 +286,9 @@ class GeminiLiveEngine:
         finally:
             if self._ducker:
                 self._ducker.release()
+            self._vision_mode = False
+            if self._on_vision_change:
+                self._on_vision_change(False)
             self._active = False
             self._session = None
             self._clear_playback()
