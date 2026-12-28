@@ -98,11 +98,11 @@ def main() -> int:
         if orb_ref:
             orb_ref[0].preview_requested.emit(state, seconds)
 
-    def on_start_dictation_from_voice() -> None:
-        # Let AAKI finish its short "Go ahead." cue before releasing the mic into dictation
+    def on_start_dictation_from_voice(press_enter: bool = False) -> None:
+        # Brief cue delay so "Go ahead." finishes cleanly before handing mic to dictation
         def _switch() -> None:
-            time.sleep(0.95)
-            dictation.start(return_to_live=True)
+            time.sleep(0.65)
+            dictation.start(return_to_live=True, press_enter=press_enter)
 
         import threading
 

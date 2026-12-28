@@ -12,6 +12,7 @@ from __future__ import annotations
 import ctypes
 import io
 import logging
+import re
 import threading
 import time
 import wave
@@ -30,18 +31,26 @@ log = logging.getLogger("aaki.dictation")
 _SAMPLE_RATE = 16000
 _CHUNK_FRAMES = 800  # 50 ms
 _MAX_SECONDS = 45.0
-_SILENCE_STOP_S = 2.0
+_SILENCE_STOP_S = 1.05
+_INITIAL_WAIT_S = 6.0
 _SPEECH_RMS_THRESHOLD = 0.015
 _MODELS = ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite")
 
 _TRANSCRIBE_PROMPT = (
-    "Transcribe this audio verbatim with clean punctuation and capitalization. "
+    "Transcribe this audio cleanly and naturally with accurate punctuation and capitalization. "
+    "Remove obvious filler stutters (like 'um', 'uh') while keeping the speaker's exact wording. "
     "Output ONLY the transcribed text — no quotes, no commentary, no markdown."
+)
+
+_SEND_SUFFIX_RE = re.compile(
+    r"[\s,.;:!?-]*(?:and\s+)?(?:send\s+it|hit\s+enter|press\s+enter|submit\s+it|send\s+that|hit\s+send|send)\s*[.!?]*$",
+    re.IGNORECASE,
 )
 
 _KEYEVENTF_KEYUP = 0x0002
 _VK_CONTROL = 0x11
 _VK_V = 0x56
+_VK_RETURN = 0x0D
 
 
 def _pcm_to_wav_bytes(pcm_int16: np.ndarray, sample_rate: int = _SAMPLE_RATE) -> bytes:
@@ -54,21 +63,36 @@ def _pcm_to_wav_bytes(pcm_int16: np.ndarray, sample_rate: int = _SAMPLE_RATE) ->
     return buf.getvalue()
 
 
-def _paste_preserving_clipboard(text: str) -> None:
+def _split_send_command(text: str) -> tuple[str, bool]:
+    """Strip a spoken trailing send command (e.g. '... and send it') and return (clean_text, should_send)."""
+    m = _SEND_SUFFIX_RE.search(text)
+    if not m:
+        return text, False
+    prefix = text[: m.start()].rstrip(" ,;:-")
+    if len(prefix) < 2:
+        return text, False
+    return prefix, True
+
+
+def _paste_preserving_clipboard(text: str, press_enter: bool = False) -> None:
     old_clip: str | None = None
     try:
         old_clip = pyperclip.paste()
     except Exception:
         old_clip = None
     pyperclip.copy(text)
-    time.sleep(0.06)
+    time.sleep(0.05)
     user32 = ctypes.windll.user32
     user32.keybd_event(_VK_CONTROL, 0, 0, 0)
     user32.keybd_event(_VK_V, 0, 0, 0)
     user32.keybd_event(_VK_V, 0, _KEYEVENTF_KEYUP, 0)
     user32.keybd_event(_VK_CONTROL, 0, _KEYEVENTF_KEYUP, 0)
+    if press_enter:
+        time.sleep(0.06)
+        user32.keybd_event(_VK_RETURN, 0, 0, 0)
+        user32.keybd_event(_VK_RETURN, 0, _KEYEVENTF_KEYUP, 0)
     if old_clip is not None:
-        time.sleep(0.14)
+        time.sleep(0.12)
         try:
             pyperclip.copy(old_clip)
         except Exception:
@@ -92,6 +116,7 @@ class DictationEngine:
         self._stop_live_if_active = stop_live_if_active
         self._on_return_to_live = on_return_to_live
         self._return_to_live = False
+        self._press_enter = False
         self._active = False
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -106,7 +131,7 @@ class DictationEngine:
             return
         self.start()
 
-    def start(self, return_to_live: bool = False) -> None:
+    def start(self, return_to_live: bool = False, press_enter: bool = False) -> None:
         if self._active:
             return
         if not get_api_keys():
@@ -115,6 +140,7 @@ class DictationEngine:
         if self._stop_live_if_active:
             self._stop_live_if_active()
         self._return_to_live = bool(return_to_live)
+        self._press_enter = bool(press_enter)
         self._stop_event.clear()
         self._active = True
         self._thread = threading.Thread(target=self._run, daemon=True, name="aaki-dictation")
@@ -177,6 +203,8 @@ class DictationEngine:
                         last_speech_at = now
                     elif heard_speech and (now - last_speech_at) >= _SILENCE_STOP_S:
                         break
+                    elif not heard_speech and (now - started_at) >= _INITIAL_WAIT_S:
+                        break
                     if (now - started_at) >= _MAX_SECONDS:
                         break
         except Exception as exc:
@@ -221,12 +249,16 @@ class DictationEngine:
             self._active = False
             return
 
-        _paste_preserving_clipboard(text)
+        text, auto_send = _split_send_command(text)
+        should_send = self._press_enter or auto_send
+        _paste_preserving_clipboard(text, press_enter=should_send)
         self._on_done_chime()
-        self._on_state("idle", f"Pasted ({len(text)} chars)")
+        status = f"Sent ({len(text)} chars)" if should_send else f"Pasted ({len(text)} chars)"
+        self._on_state("idle", status)
         should_return = self._return_to_live
         self._return_to_live = False
+        self._press_enter = False
         self._active = False
         if should_return and self._on_return_to_live:
-            time.sleep(0.35)
+            time.sleep(0.15)
             self._on_return_to_live()

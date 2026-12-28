@@ -311,7 +311,7 @@ class ToolExecutor:
         on_hide_now: Callable[[], None] | None = None,
         on_vision_change: Callable[[bool], None] | None = None,
         on_preview_state: Callable[[str, float], None] | None = None,
-        on_start_dictation: Callable[[], None] | None = None,
+        on_start_dictation: Callable[[bool], None] | None = None,
         get_key_status: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self.timers = timers
@@ -343,7 +343,7 @@ class ToolExecutor:
             {"name": "get_weather", "description": "Get current weather for a city (defaults to configured city).", "parameters": {"type": "OBJECT", "properties": {"city": {"type": "STRING"}}}},
             {"name": "web_search", "description": "Search the live web using DuckDuckGo.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "max_results": {"type": "INTEGER"}}, "required": ["query"]}},
             {"name": "get_clipboard", "description": "Read current text from the Windows clipboard.", "parameters": {"type": "OBJECT", "properties": {}}},
-            {"name": "start_dictation", "description": "Switch into dedicated Gemini Flash verbatim dictation mode (records user's speech, pastes into focused text box, chimes, then returns back to live chat).", "parameters": {"type": "OBJECT", "properties": {}}},
+            {"name": "start_dictation", "description": "Switch into dedicated Gemini Flash dictation mode (records user's speech, pastes into focused text box, chimes, then returns back to live chat). Set press_enter=true if the user asks to send/submit after dictating.", "parameters": {"type": "OBJECT", "properties": {"press_enter": {"type": "BOOLEAN"}}}},
             {"name": "clipboard_write", "description": "Type/dictate text into the active text box or copy to clipboard. Set auto_paste=true (default for typing/dictating) to paste into the focused text box while preserving the existing clipboard. Options: replace_all=true (Ctrl+A first), press_enter=true (submit/send after typing).", "parameters": {"type": "OBJECT", "properties": {"text": {"type": "STRING"}, "auto_paste": {"type": "BOOLEAN"}, "replace_all": {"type": "BOOLEAN"}, "press_enter": {"type": "BOOLEAN"}, "restore_clipboard": {"type": "BOOLEAN"}}, "required": ["text"]}},
             {"name": "open_path", "description": "Open a folder or local project (downloads, documents, desktop, aaki, portfolio, or path). Set in_vscode=true to open in VS Code.", "parameters": {"type": "OBJECT", "properties": {"target": {"type": "STRING"}, "in_vscode": {"type": "BOOLEAN"}}, "required": ["target"]}},
             {"name": "search_files", "description": "Search files by partial name in a folder (default downloads).", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "folder": {"type": "STRING"}}, "required": ["query"]}},
@@ -890,6 +890,12 @@ class ToolExecutor:
         press_enter: bool = False,
         restore_clipboard: bool = True,
     ) -> dict[str, Any]:
+        user32 = ctypes.windll.user32
+        vk_ctrl, vk_a, vk_v, vk_enter = 0x11, 0x41, 0x56, 0x0D
+        if not text and press_enter:
+            user32.keybd_event(vk_enter, 0, 0, 0)
+            user32.keybd_event(vk_enter, 0, _KEYEVENTF_KEYUP, 0)
+            return {"ok": True, "pressed_enter": True, "typed_chars": 0}
         old_clip: str | None = None
         if restore_clipboard:
             try:
@@ -1060,10 +1066,10 @@ class ToolExecutor:
         subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"])
         return {"ok": True, "sleeping": True}
 
-    def _tool_start_dictation(self) -> dict[str, Any]:
+    def _tool_start_dictation(self, press_enter: bool = False) -> dict[str, Any]:
         if self.on_start_dictation:
-            self.on_start_dictation()
-            return {"ok": True, "mode": "dictation", "note": "Switching to dictation mode now; will chime and return to live chat once pasted."}
+            self.on_start_dictation(bool(press_enter))
+            return {"ok": True, "mode": "dictation", "press_enter": bool(press_enter), "note": "Switching to dictation mode now; will chime and return to live chat once done."}
         return {"ok": False, "error": "Dictation engine unavailable."}
 
     def _tool_clipboard_write(
