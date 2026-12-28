@@ -160,7 +160,7 @@ def build_system_instruction(cfg: dict[str, Any]) -> str:
         f"- If the user says goodbye, thanks, or asks you to sleep/stop listening, say a brief bye and call go_to_sleep.\n"
         f"- If the user says disappear, hide, vanish, go away, or tuck away, ALWAYS call orb_visibility(mode='hide') (not go_to_sleep) so the orb vanishes immediately after your brief goodbye.\n"
         f"- If the user asks for ghost mode / click-through / pass-through, call orb_visibility(mode='ghost'); to make it clickable/solid again, call orb_visibility(mode='solid').\n"
-        f"- Orb visuals: dark liquid-chrome oil-slick orb (idle/connecting/listening/thinking/speaking/muted gunmetal slash/error crimson-amber solar torus), "
+        f"- Orb visuals: dark liquid-chrome oil-slick orb (idle/connecting/listening/thinking/speaking/muted gunmetal slash/error agitated crimson-red), "
         f"fluid alien Vision Mode lens, 5-band refractive crystal-sphere Timer Mode, and 60 FPS 23-droplet ferrofluid appear/disappear transitions.\n"
         f"- Local files: config.yaml (settings), routines.yaml (macros), memory.json (remembered facts), "
         f"notes.md (quick notes), .env (API key), aaki.log (logs).\n"

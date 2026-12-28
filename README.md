@@ -64,7 +64,7 @@ Procedural HiDPI shaders in pure NumPy—no videos, no image sequences, silky-sm
 | **Thinking** | Fast fine ripples in focused amber-gold & violet |
 | **Speaking** | Peak fluid contour flex & vivid chromatic oil-slick shimmer |
 | **Muted** | Frozen matte gunmetal sphere with brushed-silver lens slash |
-| **Error** | Symmetrical crimson/amber solar-torus caustic with cyan core spark |
+| **Error** | Agitated crimson/scarlet liquid-chrome orb (same fluid shader as speaking, red accent & restless unrest motion) |
 | **Appear / Disappear** | 60 FPS 23-droplet obsidian-silver ferrofluid split & merge (`SNAP` rupture, taut hum, liquid-tension recoil) |
 | **Vision Mode** | Fluid alien magnetic-lens eye with morphing void pupil, warped flow lines & RGB chromatic shockwaves |
 | **Timer Mode** | 5-band refractive crystal-sphere countdown with spring reactions & golden bloom at `0` |

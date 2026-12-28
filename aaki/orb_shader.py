@@ -7,7 +7,8 @@ States:
   - thinking:   Tight swirling micro-ripples, focused amber/gold + violet sheen
   - speaking:   Peak fluid expressiveness & vivid chromatic oil-slick boost
   - muted:      Frozen sealed gunmetal sphere, 0% color, brushed silver slash
-  - error:      Fractured obsidian plates, crimson/amber molten veins, broken arc
+  - error:      Agitated crimson liquid-chrome orb (same fluid shader as speaking,
+                shifted to ruby/scarlet/ember-red with restless unrest motion)
 """
 
 from __future__ import annotations
@@ -60,8 +61,8 @@ STATE_PRESETS: dict[str, OrbParams] = {
         saturation=0.00, hue_shift=0.00, muted_mix=1.00, spec_boost=0.55, color_gain=0.35,
     ),
     "error": OrbParams(
-        speed=0.020, scale=0.99, wobble=0.45, relief=1.45,
-        saturation=0.00, hue_shift=0.00, error_mix=1.00, spec_boost=0.90, color_gain=1.00,
+        speed=0.118, scale=1.03, wobble=1.55, relief=1.42,
+        saturation=1.18, hue_shift=0.00, error_mix=1.00, spec_boost=1.35, color_gain=1.16,
     ),
 }
 
@@ -120,22 +121,24 @@ class LiquidOrbShader:
         lvl_e = lvl * lvl * (3.0 - 2.0 * lvl)
         err_pulse = _error_double_pulse(tw) if p.error_mix > 0.01 else 0.0
 
-        # --- Contour radius (freezes circular when muted; tense micro-tremor on error) ---
+        # --- Contour radius (freezes circular when muted; restless agitation on error) ---
         breath = (
             0.012 * math.sin(t * 1.1) * (1.0 - p.muted_mix)
             + 0.006 * math.sin(tw * 1.25) * p.muted_mix
             + 0.082 * lvl_e * (1.0 - p.muted_mix)
+            + 0.026 * err_pulse * p.error_mix
         )
-        wobble_amp = (0.85 + 0.14 * math.sin(t * 0.42)) * p.wobble * (1.0 + 1.05 * lvl_e)
+        wobble_amp = (0.85 + 0.14 * math.sin(t * 0.42)) * p.wobble * (1.0 + 1.05 * lvl_e + 0.25 * err_pulse * p.error_mix)
         wobble = (
             0.028 * np.sin(3.0 * th + t * 0.54)
             + 0.020 * np.cos(4.0 * th - t * 0.42 + 1.1)
             + 0.014 * np.sin(5.0 * th + t * 0.68 + 2.3)
             + 0.008 * np.cos(6.0 * th - t * 0.82 + 0.6)
             + 0.015 * lvl_e * np.sin(7.0 * th - t * 2.2)
+            + 0.016 * p.error_mix * np.sin(7.0 * th - tw * 8.5 + 0.8)
+            + 0.010 * p.error_mix * np.cos(9.0 * th + tw * 10.5)
         )
-        # Smooth spherical boundary in error state (no jagged tremor — sacred solar torus!)
-        radius = (0.88 * p.scale + breath) + wobble * wobble_amp * (1.0 - p.error_mix * 0.85)
+        radius = (0.88 * p.scale + breath) + wobble * wobble_amp
         sdf = r - radius
 
         # Razor-sharp anti-aliased edge (~1.6px)
@@ -219,6 +222,20 @@ class LiquidOrbShader:
             )
             irid = (1.0 - p.warm_mix) * irid + p.warm_mix * warm_pal
 
+        # Red accent steering for error state: deep ruby/crimson/scarlet oil-slick + hot ember peaks
+        if p.error_mix > 0.001:
+            err_wave = 0.5 + 0.5 * np.cos(tau * (film * 1.12))
+            err_pal = np.stack(
+                [
+                    0.72 + 0.28 * np.cos(tau * (film * 0.95 + 0.02)) + 0.14 * err_pulse,
+                    0.06 + 0.22 * np.power(err_wave, 2.2) + 0.08 * err_pulse,
+                    0.05 + 0.18 * np.power(np.maximum(0.0, np.sin(tau * (film * 0.85 + 0.15))), 3.0),
+                ],
+                axis=-1,
+            )
+            err_pal = np.clip(err_pal, 0.0, 1.0)
+            irid = (1.0 - p.error_mix) * irid + p.error_mix * err_pal
+
         # Apply saturation boost / desaturation
         luma = (0.299 * irid[..., 0] + 0.587 * irid[..., 1] + 0.114 * irid[..., 2])[..., None]
         sat = 1.95 * p.saturation
@@ -279,59 +296,6 @@ class LiquidOrbShader:
             gunmetal = np.clip(gunmetal * (1.0 - slash_shadow[..., None]) + slash[..., None] * np.array([0.88, 0.91, 0.96], dtype=np.float32), 0.0, 1.0)
 
             rgb = (1.0 - p.muted_mix) * rgb + p.muted_mix * gunmetal
-
-        # --- DISTINCT STATE 2: ERROR (symmetrical solar-torus caustic + cyan core spark) ---
-        if p.error_mix > 0.005:
-            # 4-way mirrored symmetry creates the exact sacred-geometry hourglass torus
-            ax = np.abs(x) / np.maximum(radius, 0.25)
-            ay = np.abs(y) / np.maximum(radius, 0.25)
-            rn_e = np.clip(r / np.maximum(radius, 0.25), 0.0, 1.0)
-            phase = tw * 0.95
-
-            # Nested glowing hyperbolic / butterfly caustic arcs curving from top/bottom poles
-            # Family 1: sweeping V-funnel ribbons pinching tightly at the exact center
-            v_arg = (ax * 2.2 - ay * 0.62 * (1.0 + 0.35 * rn_e)) * 3.8 + np.sin(rn_e * 7.0 - phase) * 0.55
-            rib1 = np.power(np.maximum(0.0, np.cos(v_arg * math.pi * 0.5)), 12.0)
-
-            # Family 2: concentric curved butterfly loops (dipole field lines)
-            dipole = (ax * ax - ay * ay) / np.maximum(rn_e * rn_e + 0.04, 0.04)
-            loop_arg = rn_e * 8.8 - 1.55 * dipole - phase * 1.15
-            rib2 = np.power(np.maximum(0.0, np.cos(loop_arg * math.pi)), 14.0) * np.clip(rn_e * 1.8, 0.0, 1.0)
-
-            # Family 3: soft swirling golden-olive lateral plasma lobes filling left & right sides
-            side_mask = np.clip((ax - 0.18) / 0.55, 0.0, 1.0) * np.exp(-((rn_e - 0.70) / 0.24) ** 2.0)
-            side_wave = 0.5 + 0.5 * np.sin(rn_e * 16.0 - phase * 1.4 + np.cos(ay * 8.0) * 1.8)
-            side_lobe = side_mask * (0.42 + 0.58 * side_wave) * 0.78
-
-            # Family 4: thick blazing molten-gold/amber outer torus rim
-            rim_gold = np.exp(-(((rn_e - 0.925) / 0.042) ** 2.0)) * (0.95 + 0.32 * err_pulse)
-            rim_red = np.exp(-(((rn_e - 0.968) / 0.028) ** 2.0)) * 0.85
-
-            # Deep crimson/black central cavity
-            deep_crimson = np.array([0.32, 0.015, 0.01], dtype=np.float32)
-            fiery_red = np.array([0.98, 0.16, 0.02], dtype=np.float32)
-            molten_amber = np.array([1.0, 0.58, 0.06], dtype=np.float32)
-            solar_gold = np.array([1.0, 0.90, 0.16], dtype=np.float32)
-            core_cyan = np.array([0.16, 0.86, 1.0], dtype=np.float32)
-
-            # Color gradient: deep crimson inside -> fiery red -> amber -> blazing gold outside
-            g_mix = np.clip((rn_e - 0.25) / 0.65, 0.0, 1.0)
-            pulse_gain = 0.86 + 0.42 * err_pulse
-            err_rgb = (
-                deep_crimson * np.exp(-((rn_e / 0.58) ** 2.0))[..., None]
-                + fiery_red * (rib2 * 0.65 + (1.0 - g_mix) * rib1 * 0.95)[..., None] * pulse_gain
-                + molten_amber * (rib1 * g_mix * 1.05 + side_lobe * 0.85 + rim_red * 0.85)[..., None] * pulse_gain
-                + solar_gold * (rim_gold * 1.15 + side_lobe * 0.48 + rib1 * np.power(rn_e, 1.6) * 0.65)[..., None] * pulse_gain
-            )
-
-            # Tiny piercing electric-cyan diamond spark right at the exact center
-            c_dist = (ax + ay) / 0.072  # Manhattan distance -> crisp diamond!
-            cyan_spark = np.exp(-(c_dist * c_dist)) * (0.95 + 0.35 * err_pulse)
-            err_rgb += cyan_spark[..., None] * core_cyan * 1.25
-
-            # Clip smoothly inside the circular orb
-            err_rgb = np.clip(err_rgb, 0.0, 1.0)
-            rgb = (1.0 - p.error_mix) * rgb + p.error_mix * err_rgb
 
         # --- Final alpha + grounded floating shadow ---
         final_a = mask
