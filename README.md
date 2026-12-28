@@ -80,10 +80,10 @@ Procedural HiDPI shaders in pure NumPy—no videos, no image sequences, silky-sm
 | **Apps & Windows** | *"Open VS Code"*, *"Search YouTube for..."*, *"Put Chrome on the left"*, *"Minimize everything"* |
 | **System & Dev** | *"Open Night Light"*, *"What's eating my RAM?"*, *"Organize my Downloads"*, *"Check git status in AAKI"*, *"Lock my PC"* |
 | **Audio & Media** | *"Volume 40"*, *"Brightness 60"*, *"Next / Pause / Restart / Skip ahead"*, *"What song is playing?"*, *"Play Starboy on Spotify"* |
-| **Screen & Vision** | *"What's on my screen?"*, *"Watch my screen"* (continuous Vision Mode), *"Take a screenshot"* (`Pictures\AAKI\`) |
-| **Web & Weather** | *"Search the web for..."*, *"Summarize this URL..."*, *"What's the weather?"*, *"Check CPU, RAM & battery"* |
+| **Screen & Vision** | *"What's on my screen?"*, *"Watch my screen"* (continuous Vision Mode), *"Stop watching my screen"* |
+| **Web & Weather** | *"Search the web for..."*, *"What's the weather?"*, *"Check CPU, RAM & battery"* |
 | **Gmail (safe)** | *"Check my inbox"*, *"Search emails from..."*, *"Draft an email to..."* — **never sends automatically** |
-| **Files & Dictation** | *"Find resume in Downloads"*, *"Summarize `file.md`"*, *"Explain what I just copied"*, *"Type / dictate ..."*, *"Type ... and hit enter"*, *"Replace this box with ..."* (preserves your clipboard) |
+| **Files & Dictation** | *"Open Downloads"*, *"Find resume in Downloads"*, *"Explain what I just copied"*, *"Type / dictate ..."*, *"Type ... and hit enter"*, *"Replace this box with ..."* (preserves your clipboard) |
 | **Timers** | *"Set a 5-min timer"*, *"Add 2 min"*, *"Take off 30 s"*, *"Pause / resume / cancel"* — plays `timer_complete.mp3` at `0` |
 | **Reminders** | *"Every weekday at 9 AM stretch"*, *"Drink water every 2h, high priority"*, *"Snooze 15 min"*, *"What's due today?"*, *"Mark water done"*, *"Clear done"* |
 | **Memory & Notes** | *"Remember that..."*, *"Forget..."*, *"Note: ..."* (stored locally in `memory.json` & `notes.md`) |

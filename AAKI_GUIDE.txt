@@ -6,7 +6,8 @@
 1. STARTING & STOPPING
 ----------------------
 - Start:   Double-click "Start AAKI.cmd" in the AAKI folder.
-- Quit:    Right-click the orb -> "Quit AAKI".
+           (Win32 single-instance lock prevents duplicate overlapping voices.)
+- Quit:    Right-click the orb or tray icon -> "Quit AAKI".
 - No HUD popup, no browser tab, no Node/Vite server. Just one orb.
 
 
@@ -17,12 +18,10 @@
 - Keyboard Shortcut:       Ctrl + Space          -> Start / stop voice
                            Ctrl + Shift + Space  -> Start voice + share screen
 - Mouse:                   Left-click the orb    -> Start / stop voice
-                           Drag the orb          -> Move anywhere (saved)
-                           Right-click the orb   -> Menu (Mute, Wake Word
-                                                    On/Off, Edit Configs, Quit)
-
-- Right-click orb or tray icon -> Mute, Pin on Screen, Wake Word On/Off,
-                                  Edit Configs, Quit AAKI.
+                           Drag the orb          -> Move anywhere (snaps & saved)
+                           Right-click / tray    -> Mute, Ghost Mode (click-
+                                                    through), Wake Word On/Off,
+                                                    Edit Configs, Quit AAKI
 - Auto-hide (Alexa flow):  When idle and done with all tasks, AAKI closes
                            its live voice session cleanly and dissolves into
                            the background 4s later (0% UI CPU, ZERO Gemini
@@ -103,14 +102,12 @@
 [SCREEN & VISION]
   - Live screen:     Press Ctrl + Shift + Space, or ask "What's on my screen?"
   - Vision Mode:     Say "Watch my screen" / "Switch to vision mode" to morph
-                     into the magnetic-lens eye shader (periodic screen watch).
+                     into the fluid magnetic-lens eye shader (periodic watch).
                      Say "Stop watching my screen" / "Exit vision mode" to
                      morph smoothly back. (Also toggleable from right-click menu.)
-  - Save screenshot: "Take a screenshot" -> saves PNG to Pictures\AAKI\
 
 [WEB & INFO]
   - Web search:      "Search the web for..." / "What's the latest news on..."
-  - Read webpage:    "Read this URL and summarize it..."
   - Weather:         "What's the weather?" (defaults to Kolkata)
                      "What's the weather in Tokyo?"
   - System status:   "Check my CPU, RAM, and battery"
@@ -125,7 +122,6 @@
 [FILES, FOLDERS & CLIPBOARD]
   - Open folders:    "Open Downloads / Documents / Desktop / Pictures / AAKI"
   - Search files:    "Find files named resume in Downloads"
-  - Read local file: "Read and summarize C:\path\to\file.md"
   - Clipboard read:  "Explain what I just copied" / "Rewrite my clipboard"
   - Clipboard write: "Copy that to my clipboard" / "Paste that here"
   - Dictation/type:  "Type: ..." / "Write in this box: ..." / "Dictate ..."
@@ -139,9 +135,8 @@
   - Remember:        "Remember that I prefer dark mode" (saved in memory.json)
   - Forget:          "Forget what I said about..."
   - Quick notes:     "Note: pick up groceries" (appended to notes.md)
-  - Countdown timer: "Set a 5-minute timer" (fisheye chromatic glass
-                     countdown carousel with golden bloom + custom
-                     timer_complete.mp3 alert sound at 0)
+  - Countdown timer: "Set a 5-minute timer" (5-band refractive crystal-sphere
+                     countdown with golden bloom + timer_complete.mp3 alert at 0)
   - Timer controls:  "Add 2 minutes" / "Take off 30 seconds" /
                      "Pause timer" / "Resume timer" /
                      "How much time is left?" / "Cancel timer"
@@ -160,8 +155,10 @@
   * You can add your own one-phrase macros anytime in routines.yaml!
 
 [SELF-AWARENESS, VISIBILITY & DIAGNOSTICS]
-  - "Stay on screen" / "Pin yourself" / "You can hide now"
-  - "Simulate error state" / "Preview vision mode" / "Show timer state"
+  - "Stay on screen" / "Pin yourself" / "You can hide now" / "Disappear"
+  - "Turn on ghost mode" / "Click-through mode" / "Exit ghost mode"
+  - "Simulate error state" / "Preview vision mode" / "Show timer state" /
+    "Preview appear state" / "Preview disappear state"
     (Purely visual 10-second preview — doesn't change real behavior!)
   - "How do you work?"
   - "Is something wrong with you?" / "Check your diagnostics"
@@ -186,8 +183,8 @@
 7. YOUR LOCAL FILES (RIGHT-CLICK ORB TO EDIT)
 ---------------------------------------------
   config.yaml    -> Name, voice (Charon/Aoede/Fenrir/Kore/Puck), city,
-                    hotkeys, idle timeout (15s), echo guard, wake aliases,
-                    orb size/colors, personality prompt.
+                    hotkeys, idle timeout (10s / 4s post-task), echo guard,
+                    wake aliases, orb size/auto-hide, personality prompt.
   routines.yaml  -> Your custom voice macros.
   memory.json    -> Facts AAKI remembers about you (never uploaded to GitHub).
   reminders.json -> Persistent scheduled reminders (git-ignored).
@@ -196,6 +193,6 @@
                     or GEMINI_API_KEY_2, _3...) + optional Gmail App Password.
                     Auto-rotates keys on quota errors (git-ignored).
   aaki.log       -> Diagnostics and wake-word detection log (git-ignored).
-  AAKI_GUIDE.txt -> This local reference file (git-ignored).
+  AAKI_GUIDE.txt -> This reference guide (tracked in GitHub).
 
 ========================================================================
