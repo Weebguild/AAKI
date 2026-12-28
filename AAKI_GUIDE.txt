@@ -17,6 +17,11 @@
                            (Offline Vosk grammar listener, <1% CPU idle.)
 - Keyboard Shortcut:       Ctrl + Space          -> Start / stop voice
                            Ctrl + Shift + Space  -> Start voice + share screen
+                           Ctrl + Alt + Space    -> Dedicated verbatim dictation
+                                                    (uses gemini-2.5-flash,
+                                                    auto-stops on silence,
+                                                    pastes into focused box,
+                                                    plays timer_complete.mp3!)
 - Mouse:                   Left-click the orb    -> Start / stop voice
                            Drag the orb          -> Move anywhere (snaps & saved)
                            Right-click / tray    -> Mute, Ghost Mode (click-
@@ -124,10 +129,12 @@
   - Search files:    "Find files named resume in Downloads"
   - Clipboard read:  "Explain what I just copied" / "Rewrite my clipboard"
   - Clipboard write: "Copy that to my clipboard" / "Paste that here"
-  - Dictation/type:  "Type: ..." / "Write in this box: ..." / "Dictate ..."
-                     "Type ... and hit enter" / "Replace this box with ..."
-                     (handles punctuation, Unicode & newlines; restores your
-                     previous clipboard automatically)
+  - Dictation/type:  Press Ctrl + Alt + Space (dedicated gemini-2.5-flash
+                     transcribe — separate quota from Gemini Live! Stops on
+                     2s silence or second tap, pastes cleanly, preserves your
+                     clipboard, and plays timer_complete.mp3 chime when done).
+                     Or via voice: "Type: ..." / "Type ... and hit enter" /
+                     "Replace this box with ..."
   - YouTube search:  "Search YouTube for..."
   - Dev workspace:   "Open my AAKI project in VS Code" / "Git status in AAKI"
 

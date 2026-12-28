@@ -45,6 +45,7 @@ Powered by the **Gemini Live API** and an ultra-light offline **Vosk** wake-word
 | Say **`"AAKI"`** / **`"Hey AAKI"`** | Wake up hands-free |
 | **`Ctrl + Space`** | Start / stop live voice |
 | **`Ctrl + Shift + Space`** | Start voice with live screen vision |
+| **`Ctrl + Alt + Space`** | Dedicated verbatim dictation (`gemini-2.5-flash`, pastes & chimes with `timer_complete.mp3`) |
 | **Left-click / Drag** | Talk / reposition anywhere (position saved) |
 | **Right-click / Tray icon** | Mute, toggle Wake Word, edit configs, or quit |
 
@@ -113,6 +114,7 @@ aaki/
   timer_shader.py    5-band refractive crystal-sphere timer shader
   dissolve_shader.py 60 FPS 23-droplet ferrofluid appear/disappear shader
   voice_live.py      Gemini Live WebSocket engine with API key fallback pool
+  dictation.py       Dedicated Gemini Flash verbatim dictation + paste + chime
   wakeword.py        Energy-gated offline Vosk wake-word listener
   hotkeys.py         Native Win32 global hotkeys
   tools.py           All 34 tool declarations and handlers

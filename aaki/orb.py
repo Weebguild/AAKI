@@ -28,6 +28,8 @@ class OrbWidget(QWidget):
     level_changed = Signal(float)
     hotkey_toggle = Signal()
     hotkey_screen = Signal()
+    hotkey_dictate = Signal()
+    chime_requested = Signal()
     wake_detected = Signal()
     timer_finished = Signal(str)
     pin_changed = Signal(bool)
@@ -41,6 +43,7 @@ class OrbWidget(QWidget):
         cfg: dict[str, Any],
         on_toggle: Callable[[], None],
         on_screen: Callable[[], None],
+        on_dictate: Callable[[], None],
         on_mute: Callable[[], bool],
         on_wake: Callable[[], None],
         on_toggle_wake: Callable[[], bool],
@@ -56,6 +59,7 @@ class OrbWidget(QWidget):
         self._cfg = cfg
         self._on_toggle = on_toggle
         self._on_screen = on_screen
+        self._on_dictate = on_dictate
         self._on_mute = on_mute
         self._on_wake = on_wake
         self._on_toggle_wake = on_toggle_wake
@@ -136,6 +140,8 @@ class OrbWidget(QWidget):
         self.level_changed.connect(self._apply_level)
         self.hotkey_toggle.connect(self._on_hotkey_toggle)
         self.hotkey_screen.connect(self._on_hotkey_screen)
+        self.hotkey_dictate.connect(self._on_hotkey_dictate)
+        self.chime_requested.connect(self._play_alert_sound)
         self.wake_detected.connect(self._on_wake_show)
         self.timer_finished.connect(self._on_timer_done)
         self.pin_changed.connect(self.set_pinned)
@@ -221,6 +227,10 @@ class OrbWidget(QWidget):
     def _on_hotkey_screen(self) -> None:
         self.appear()
         self._on_screen()
+
+    def _on_hotkey_dictate(self) -> None:
+        self.appear()
+        self._on_dictate()
 
     def _on_wake_show(self) -> None:
         self._wake_pulse = 1.0
@@ -731,6 +741,11 @@ class OrbWidget(QWidget):
         a_screen = QAction(f"Voice + Screen  ({screen_hk})", menu)
         a_screen.triggered.connect(self._on_hotkey_screen)
         menu.addAction(a_screen)
+
+        dictate_hk = str(hk.get("dictate", "ctrl+alt+space")).title()
+        a_dictate = QAction(f"Dictate to Text Box  ({dictate_hk})", menu)
+        a_dictate.triggered.connect(self._on_hotkey_dictate)
+        menu.addAction(a_dictate)
 
         a_mute = QAction("Mute / Unmute Mic", menu)
         a_mute.triggered.connect(lambda: self._on_mute())

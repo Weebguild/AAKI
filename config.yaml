@@ -18,6 +18,7 @@ voice: Charon # Options: Aoede, Charon, Fenrir, Kore, Puck
 hotkeys:
   toggle_voice: ctrl+space
   voice_with_screen: ctrl+shift+space
+  dictate: ctrl+alt+space
 
 orb:
   size: 88

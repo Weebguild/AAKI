@@ -6,9 +6,12 @@ import ctypes
 import logging
 import sys
 
+
+
 from PySide6.QtWidgets import QApplication
 
 from aaki.config import ROOT_DIR, load_config
+from aaki.dictation import DictationEngine
 from aaki.hotkeys import GlobalHotkeyListener
 from aaki.orb import OrbWidget
 from aaki.reminders import ReminderManager
@@ -107,18 +110,27 @@ def main() -> int:
     )
 
     hk_cfg = cfg.get("hotkeys", {}) or {}
-    toggle_key = str(hk_cfg.get("toggle_voice", "alt+space"))
-    screen_key = str(hk_cfg.get("voice_with_screen", "alt+shift+space"))
+    toggle_key = str(hk_cfg.get("toggle_voice", "ctrl+space"))
+    screen_key = str(hk_cfg.get("voice_with_screen", "ctrl+shift+space"))
+    dictate_key = str(hk_cfg.get("dictate", "ctrl+alt+space"))
+
+    dictation = DictationEngine(
+        on_state=on_state,
+        on_level=on_level,
+        on_done_chime=lambda: orb_ref[0].chime_requested.emit() if orb_ref else None,
+        stop_live_if_active=lambda: engine.stop_session() if engine.active else None,
+    )
 
     def quit_app() -> None:
         reminders.stop()
+        dictation.stop()
         wake.stop()
         hotkeys.stop()
         engine.stop_session()
         app.quit()
 
     def on_wake_trigger() -> None:
-        if not engine.active:
+        if not engine.active and not dictation.active:
             engine.start_session(send_screen=False)
 
     wake_enabled = bool(cfg.get("wake_word_enabled", True))
@@ -128,7 +140,7 @@ def main() -> int:
     wake = WakeWordListener(
         aliases=aliases,
         on_wake=lambda: orb_ref[0].wake_detected.emit() if orb_ref else None,
-        is_paused=lambda: engine.active,
+        is_paused=lambda: engine.active or dictation.active,
         sample_rate=int(audio_cfg.get("input_sample_rate", 16000)),
     )
 
@@ -141,6 +153,7 @@ def main() -> int:
         cfg=cfg,
         on_toggle=lambda: engine.toggle_session(send_screen=False),
         on_screen=lambda: engine.toggle_session(send_screen=True),
+        on_dictate=dictation.toggle,
         on_mute=engine.toggle_mute,
         on_wake=on_wake_trigger,
         on_toggle_wake=toggle_wake,
@@ -163,6 +176,7 @@ def main() -> int:
         [
             (toggle_key, orb.hotkey_toggle.emit),
             (screen_key, orb.hotkey_screen.emit),
+            (dictate_key, orb.hotkey_dictate.emit),
         ]
     )
     hotkeys.start()
