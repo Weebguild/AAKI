@@ -150,12 +150,31 @@ def main() -> int:
     aliases = list(cfg.get("wake_word_aliases") or [cfg.get("wake_word", "aaki")])
     audio_cfg = cfg.get("audio", {}) or {}
 
+    def on_offline_command(cmd: str) -> None:
+        if cmd == "volume_up":
+            engine._tools.execute("set_volume", {"action": "up"})
+        elif cmd == "volume_down":
+            engine._tools.execute("set_volume", {"action": "down"})
+        elif cmd == "mute":
+            engine._tools.execute("set_volume", {"action": "mute"})
+        elif cmd == "media_toggle":
+            engine._tools.execute("media_control", {"action": "toggle"})
+        elif cmd == "media_next":
+            engine._tools.execute("media_control", {"action": "next"})
+        elif cmd == "media_prev":
+            engine._tools.execute("media_control", {"action": "previous"})
+        elif cmd == "hide":
+            on_hide_now()
+        elif cmd == "dictate":
+            dictation.start(return_to_live=False)
+
     wake = WakeWordListener(
         aliases=aliases,
         on_wake=lambda: orb_ref[0].wake_detected.emit() if orb_ref else None,
         is_paused=lambda: engine.active or dictation.active,
         sample_rate=int(audio_cfg.get("input_sample_rate", 16000)),
         ignore_speaker_audio=bool(audio_cfg.get("ignore_speaker_audio", True)),
+        on_offline_command=on_offline_command,
     )
 
     def toggle_wake() -> bool:

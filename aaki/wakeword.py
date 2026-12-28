@@ -150,8 +150,24 @@ class _SpeakerPeakMeter:
         self._release()
 
 
+_OFFLINE_COMMANDS: tuple[tuple[str, str], ...] = (
+    ("volume up", "volume_up"),
+    ("volume down", "volume_down"),
+    ("mute", "mute"),
+    ("unmute", "mute"),
+    ("pause", "media_toggle"),
+    ("play", "media_toggle"),
+    ("next", "media_next"),
+    ("skip", "media_next"),
+    ("previous", "media_prev"),
+    ("disappear", "hide"),
+    ("hide", "hide"),
+    ("dictate", "dictate"),
+)
+
+
 class WakeWordListener:
-    """Energy-gated offline Vosk listener for custom wake words (default: 'AAKI')."""
+    """Energy-gated offline Vosk listener with zero-quota instant offline commands."""
 
     def __init__(
         self,
@@ -160,12 +176,15 @@ class WakeWordListener:
         is_paused: Callable[[], bool],
         sample_rate: int = 16000,
         ignore_speaker_audio: bool = True,
+        on_offline_command: Callable[[str], None] | None = None,
     ) -> None:
         self._aliases = [a.strip().lower() for a in aliases if a.strip()] or ["aaki", "aki"]
         self._on_wake = on_wake
+        self._on_offline_command = on_offline_command
         self._is_paused = is_paused
         self._sample_rate = sample_rate
         self._ignore_speaker_audio = bool(ignore_speaker_audio)
+        self._cmd_phrases: dict[str, str] = {}
 
         self._enabled = True
         self._stop = threading.Event()
@@ -211,6 +230,15 @@ class WakeWordListener:
                 return True
         return False
 
+    def _match_offline_command(self, text: str) -> str | None:
+        cleaned = " ".join(w for w in text.strip().lower().split() if w != "[unk]")
+        if not cleaned or not self._cmd_phrases:
+            return None
+        for phrase, action in self._cmd_phrases.items():
+            if phrase == cleaned or cleaned.endswith(phrase):
+                return action
+        return None
+
     def _run(self) -> None:
         model_path = _ensure_model()
         if not model_path or self._stop.is_set():
@@ -229,7 +257,17 @@ class WakeWordListener:
                 else:
                     log.info("Skipping OOV wake alias: %r", alias)
             self._aliases = valid_aliases or ["aki"]
-            grammar = json.dumps(self._aliases + ["[unk]"])
+
+            # Build direct one-shot offline command phrases (0 API tokens, instant local response!)
+            self._cmd_phrases = {}
+            if self._on_offline_command is not None:
+                base_wake = self._aliases[0]  # e.g. 'aki'
+                for suffix, action in _OFFLINE_COMMANDS:
+                    phrase = f"{base_wake} {suffix}"
+                    if all(_c.vosk_model_find_word(model._handle, w.encode("utf-8")) != -1 for w in phrase.split()):
+                        self._cmd_phrases[phrase] = action
+
+            grammar = json.dumps(self._aliases + list(self._cmd_phrases.keys()) + ["[unk]"])
             rec = KaldiRecognizer(model, self._sample_rate, grammar)
         except Exception as exc:
             log.warning("Vosk initialization failed: %s", exc)
@@ -299,6 +337,14 @@ class WakeWordListener:
                             if rec.AcceptWaveform(pcm):
                                 res = json.loads(rec.Result())
                                 text = res.get("text", "")
+                                # Check instant offline commands first (0 API tokens!)
+                                cmd = self._match_offline_command(text)
+                                if cmd and self._on_offline_command:
+                                    rec.Reset()
+                                    self._cooldown_until = now + 1.8
+                                    log.info("Offline command detected: %r -> %s (0 tokens)", text, cmd)
+                                    self._on_offline_command(cmd)
+                                    continue
                                 # Ignore noisy [unk]-polluted single words
                                 if self._matches(text):
                                     rec.Reset()

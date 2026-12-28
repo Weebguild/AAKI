@@ -17,6 +17,10 @@
                            (Offline Vosk grammar listener, <1% CPU idle;
                            ignores laptop speaker audio via WASAPI meter so
                            videos/music/calls won't wake AAKI up!)
+- Instant Offline Cmds:    0 API tokens, ~20ms local execution!
+                           "AAKI mute / unmute / volume up / volume down /
+                            pause / play / next / skip / previous /
+                            disappear / hide / dictate"
 - Keyboard Shortcut:       Ctrl + Space          -> Start / stop voice
                            Ctrl + Shift + Space  -> Start voice + share screen
                            Ctrl + Alt + Space    -> Dedicated verbatim dictation

@@ -69,6 +69,9 @@ class GeminiLiveEngine:
         self._post_task_done = False
         self._speech_hits = 0
         self._speaker_playing = False
+        self._stream_gate_until = 0.0
+        self._last_vision_thumb: np.ndarray | None = None
+        self._last_vision_sent_at = 0.0
         self._key_cooldowns: dict[str, float] = self._load_cooldowns()
         self._last_key_index = 0
 
@@ -413,6 +416,11 @@ class GeminiLiveEngine:
                         self._post_task_done = False
                 else:
                     self._speech_hits = 0
+                # Client-side speech gate: stop streaming pure silence/fan noise to save input tokens!
+                if (not self._speaker_playing) and level >= 0.14:
+                    self._stream_gate_until = now + 0.55
+                if now > self._stream_gate_until:
+                    return
             try:
                 loop.call_soon_threadsafe(in_queue.put_nowait, pcm)
             except asyncio.QueueFull:
@@ -479,7 +487,10 @@ class GeminiLiveEngine:
                 return
             opened_at = time.monotonic()
             self._last_activity = opened_at
+            self._stream_gate_until = opened_at + 0.75  # lead-in so first word is never clipped
             self._speech_hits = 0
+            self._last_vision_thumb = None
+            self._last_vision_sent_at = 0.0
             log.info("Live session opened (key #%d).", self._last_key_index)
             self._session = session
             self._on_state("listening", "Listening")
@@ -635,8 +646,34 @@ class GeminiLiveEngine:
                 async def vision_loop() -> None:
                     while self._active and not stop_event.is_set():
                         await asyncio.sleep(8.0)
-                        if self._vision_mode and self._active:
-                            await self._push_screen()
+                        if not (self._vision_mode and self._active):
+                            continue
+                        try:
+                            jpeg = await asyncio.to_thread(capture_screen_jpeg)
+                            # Fast 16x16 thumbnail diff: skip unchanged frames to save Vision tokens!
+                            import io as _io
+                            from PIL import Image as _Image
+
+                            with _Image.open(_io.BytesIO(jpeg)) as im:
+                                thumb = np.asarray(im.convert("L").resize((16, 16)), dtype=np.float32)
+                            now = time.monotonic()
+                            diff = (
+                                float(np.mean(np.abs(thumb - self._last_vision_thumb)))
+                                if self._last_vision_thumb is not None
+                                else 999.0
+                            )
+                            heartbeat_due = (now - self._last_vision_sent_at) >= 30.0
+                            if diff < 2.5 and not heartbeat_due:
+                                continue
+                            self._last_vision_thumb = thumb
+                            self._last_vision_sent_at = now
+                            if self._session and self._active:
+                                await self._session.send_realtime_input(
+                                    media=types.Blob(data=jpeg, mime_type="image/jpeg")
+                                )
+                                log.info("Sent screen snapshot (%d bytes, diff=%.1f)", len(jpeg), diff)
+                        except Exception as exc:
+                            log.warning("Vision snapshot skipped: %s", exc)
 
                 send_task = asyncio.create_task(send_loop())
                 recv_task = asyncio.create_task(recv_loop())
