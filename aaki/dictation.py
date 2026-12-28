@@ -24,6 +24,7 @@ import sounddevice as sd
 from google import genai
 from google.genai import types
 
+from aaki import key_pool
 from aaki.config import get_api_keys
 
 log = logging.getLogger("aaki.dictation")
@@ -152,11 +153,11 @@ class DictationEngine:
         self._stop_event.set()
 
     def _transcribe(self, wav_bytes: bytes) -> str:
-        keys = get_api_keys()
         audio_part = types.Part.from_bytes(data=wav_bytes, mime_type="audio/wav")
         last_err: Exception | None = None
         for model in _MODELS:
-            for idx, key in enumerate(keys, 1):
+            for idx0, key in key_pool.ordered_keys(model):
+                idx = idx0 + 1
                 try:
                     client = genai.Client(api_key=key)
                     resp = client.models.generate_content(
@@ -165,11 +166,17 @@ class DictationEngine:
                     )
                     text = (getattr(resp, "text", None) or "").strip()
                     if text:
+                        key_pool.mark_healthy(key, model)
                         log.info("Dictation transcribed with %s (key #%d, %d chars).", model, idx, len(text))
                         return text
                 except Exception as exc:
                     last_err = exc
                     msg = str(exc).replace("\n", " ")
+                    low = msg.lower()
+                    if "404" in msg or "not_found" in low or "no longer available" in low:
+                        key_pool.mark_cooldown(key, model, 86400.0)  # 24h for unsupported model on this key
+                    elif "429" in msg or "quota" in low or "resource_exhausted" in low:
+                        key_pool.mark_cooldown(key, model, 7200.0)   # 2h for quota limit on this model only
                     log.warning("Dictation %s key #%d failed: %s", model, idx, msg[:120])
                     continue
         if last_err:

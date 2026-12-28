@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 import queue
 import threading
@@ -15,8 +14,9 @@ import sounddevice as sd
 from google import genai
 from google.genai import types
 
+from aaki import key_pool
 from aaki.action_fx import map_tool_to_action
-from aaki.config import build_system_instruction, get_api_keys, load_config, load_state, save_state
+from aaki.config import build_system_instruction, get_api_keys, load_config
 from aaki.reminders import ReminderManager
 from aaki.tools import TimerManager, ToolExecutor, capture_screen_jpeg
 from aaki.wakeword import _SpeakerPeakMeter
@@ -74,7 +74,6 @@ class GeminiLiveEngine:
         self._speaker_playing = False
         self._last_vision_thumb: np.ndarray | None = None
         self._last_vision_sent_at = 0.0
-        self._key_cooldowns: dict[str, float] = self._load_cooldowns()
         self._last_key_index = 0
 
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -109,24 +108,8 @@ class GeminiLiveEngine:
             get_key_status=self.get_key_status,
         )
 
-    @staticmethod
-    def _key_hash(key: str) -> str:
-        return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
-
-    def _load_cooldowns(self) -> dict[str, float]:
-        raw = load_state().get("key_cooldowns") or {}
-        now = time.time()
-        return {k: float(v) for k, v in raw.items() if float(v) > now}
-
-    def _mark_cooldown(self, api_key: str, seconds: float = 7200.0) -> None:
-        kh = self._key_hash(api_key)
-        until = time.time() + seconds
-        self._key_cooldowns[kh] = until
-        state = load_state()
-        now = time.time()
-        cleaned = {k: v for k, v in self._key_cooldowns.items() if v > now}
-        state["key_cooldowns"] = cleaned
-        save_state(state)
+    def _live_model(self) -> str:
+        return str(self._cfg.get("model", "gemini-live-1"))
 
     def _request_sleep(self) -> None:
         self._pending_sleep = True
@@ -148,34 +131,10 @@ class GeminiLiveEngine:
         return self._muted
 
     def get_key_status(self) -> dict[str, Any]:
-        keys = get_api_keys()
-        total = len(keys)
-        now = time.time()
-        cooling = [i + 1 for i, k in enumerate(keys) if now < self._key_cooldowns.get(self._key_hash(k), 0.0)]
-        active = self._last_key_index if 1 <= self._last_key_index <= total else (1 if total else 0)
-        avail = total - len(cooling)
-        summary = (
-            f"API key #{active} of {total}"
-            + (f" ({len(cooling)} cooling down: {', '.join(f'#{n}' for n in cooling)})" if cooling else " (all keys ready)")
-            if total
-            else "No API keys configured"
-        )
-        return {
-            "active_key_number": active,
-            "total_keys": total,
-            "available_keys": avail,
-            "cooling_down_keys": cooling,
-            "summary": summary,
-        }
+        return key_pool.key_status(self._live_model(), active_index=self._last_key_index)
 
     def _ordered_available_keys(self) -> list[tuple[int, str]]:
-        keys = get_api_keys()
-        now = time.time()
-        avail = [(i, k) for i, k in enumerate(keys) if now >= self._key_cooldowns.get(self._key_hash(k), 0.0)]
-        # If every key is on cooldown, still try them in order (oldest cooldown first)
-        if not avail and keys:
-            avail = sorted(enumerate(keys), key=lambda ik: self._key_cooldowns.get(self._key_hash(ik[1]), 0.0))
-        return avail
+        return key_pool.ordered_keys(self._live_model())
 
     @staticmethod
     def _is_quota_error(exc: Exception) -> bool:
@@ -299,17 +258,18 @@ class GeminiLiveEngine:
                         log.info("Falling back to Gemini API key #%d (of %d)...", idx + 1, total)
                         self._on_state("connecting", f"Switching to backup key #{idx + 1}...")
                     loop.run_until_complete(self._run_session(api_key))
+                    key_pool.mark_healthy(api_key, self._live_model())
                     last_exc = None
                     break
                 except Exception as exc:
                     last_exc = exc
                     if self._is_quota_error(exc) and attempt + 1 < total:
-                        log.warning("Gemini API key #%d hit quota/limit; cooling down 2h and trying next key.", idx + 1)
-                        self._mark_cooldown(api_key, 7200.0)
+                        log.warning("Gemini API key #%d hit %s quota/limit; cooling down 2h (Live only) and trying next key.", idx + 1, self._live_model())
+                        key_pool.mark_cooldown(api_key, self._live_model(), 7200.0)
                         self._clear_playback()
                         continue
                     if self._is_quota_error(exc):
-                        self._mark_cooldown(api_key, 7200.0)
+                        key_pool.mark_cooldown(api_key, self._live_model(), 7200.0)
                     break
             if last_exc is not None:
                 log.exception("Gemini Live session error", exc_info=last_exc)
