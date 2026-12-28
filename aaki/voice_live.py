@@ -43,6 +43,7 @@ class GeminiLiveEngine:
         timers: TimerManager,
         reminders: ReminderManager | None = None,
         on_pin_change: Callable[[bool], None] | None = None,
+        on_ghost_change: Callable[[bool], None] | None = None,
         on_hide_now: Callable[[], None] | None = None,
         on_vision_change: Callable[[bool], None] | None = None,
         on_preview_state: Callable[[str, float], None] | None = None,
@@ -52,6 +53,7 @@ class GeminiLiveEngine:
         self._timers = timers
         self._reminders = reminders
         self._on_pin_change = on_pin_change
+        self._on_ghost_change = on_ghost_change
         self._on_hide_now = on_hide_now
         self._on_vision_change = on_vision_change
         self._on_preview_state = on_preview_state
@@ -88,6 +90,7 @@ class GeminiLiveEngine:
             on_screen_request=self.send_screen,
             on_sleep_request=self._request_sleep,
             on_pin_change=self._on_pin_change,
+            on_ghost_change=self._on_ghost_change,
             on_hide_now=self._request_hide,
             on_vision_change=self.set_vision_mode,
             on_preview_state=self._on_preview_state,
