@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import sys
 
@@ -25,8 +26,31 @@ def _setup_logging() -> None:
     )
 
 
+_MUTEX_NAME = "Local\\AAKI_SingleInstance_Mutex"
+_ERROR_ALREADY_EXISTS = 183
+
+
+def _acquire_single_instance() -> int | None:
+    """Return a Win32 mutex handle if we are the only AAKI instance, else None."""
+    if sys.platform != "win32":
+        return 1
+    kernel32 = ctypes.windll.kernel32
+    kernel32.SetLastError(0)
+    handle = kernel32.CreateMutexW(None, False, _MUTEX_NAME)
+    if not handle:
+        return 1
+    if kernel32.GetLastError() == _ERROR_ALREADY_EXISTS:
+        kernel32.CloseHandle(handle)
+        return None
+    return int(handle)
+
+
 def main() -> int:
     _setup_logging()
+    mutex_handle = _acquire_single_instance()
+    if mutex_handle is None:
+        logging.getLogger("aaki.main").info("AAKI is already running; exiting duplicate instance.")
+        return 0
     cfg = load_config()
     app = QApplication(sys.argv)
     app.setApplicationName("AAKI")
