@@ -48,7 +48,7 @@ Powered by the **Gemini Live API** and an ultra-light offline **Vosk** wake-word
 | **Left-click / Drag** | Talk / reposition anywhere (position saved) |
 | **Right-click / Tray icon** | Mute, toggle Wake Word, edit configs, or quit |
 
-Once idle, AAKI **closes the live session** and dissolves off-screen (**0% UI CPU, zero cloud listening**) until you wake it again. Say *"stay on screen"* to pin it, or *"disappear"* / *"go away"* to vanish immediately after its reply.
+Once idle, AAKI **closes the live session** and dissolves off-screen (**0% UI CPU, zero cloud listening**) until you wake it again — with an instant **silver-cyan wake acknowledge pulse** the moment `"AAKI"` is heard offline. Dragging snaps cleanly near screen edges (`24 px` margin, multi-monitor safe). Say *"stay on screen"* to pin, *"ghost mode"* for click-through (toggle off by voice or tray icon), or *"disappear"* / *"go away"* to vanish immediately.
 
 ---
 

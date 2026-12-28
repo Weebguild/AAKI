@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import ctypes
 import math
 import time
 from typing import Any, Callable
 
-from PySide6.QtCore import QPoint, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QColor, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
@@ -30,6 +31,7 @@ class OrbWidget(QWidget):
     wake_detected = Signal()
     timer_finished = Signal(str)
     pin_changed = Signal(bool)
+    ghost_changed = Signal(bool)
     hide_requested = Signal()
     vision_changed = Signal(bool)
     preview_requested = Signal(str, float)
@@ -98,6 +100,8 @@ class OrbWidget(QWidget):
         self._vis_elapsed = 0.0
         self._hovering = False
         self._menu_open = False
+        self._ghost = bool(load_state().get("ghost_mode", False))
+        self._wake_pulse = 0.0
         self._idle_since: float | None = time.monotonic()
         self._base_pos = QPoint(0, 0)
 
@@ -135,6 +139,7 @@ class OrbWidget(QWidget):
         self.wake_detected.connect(self._on_wake_show)
         self.timer_finished.connect(self._on_timer_done)
         self.pin_changed.connect(self.set_pinned)
+        self.ghost_changed.connect(self.set_ghost_mode)
         self.hide_requested.connect(self.hide_now)
         self.vision_changed.connect(self.set_vision_active)
         self.preview_requested.connect(self.start_preview)
@@ -149,17 +154,49 @@ class OrbWidget(QWidget):
 
         self._setup_tray()
         self._setup_sounds()
+        if self._ghost:
+            QTimer.singleShot(0, lambda: self._apply_ghost_flags(True))
+
+    def _screen_for_point(self, pt: QPoint) -> Any:
+        for scr in QApplication.screens():
+            if scr.geometry().contains(pt):
+                return scr
+        return QApplication.primaryScreen()
+
+    def _clamp_and_snap(self, x: int, y: int, snap: bool = False, snap_dist: int = 44, margin: int = 24) -> QPoint:
+        cx = x + self._canvas // 2
+        cy = y + self._canvas // 2
+        screen = self._screen_for_point(QPoint(cx, cy))
+        if not screen:
+            return QPoint(x, y)
+        geo = screen.availableGeometry()
+        min_x = geo.left() + margin
+        max_x = max(min_x, geo.right() - self._canvas - margin)
+        min_y = geo.top() + margin
+        max_y = max(min_y, geo.bottom() - self._canvas - margin)
+        nx = max(min_x, min(max_x, x))
+        ny = max(min_y, min(max_y, y))
+        if snap:
+            if abs(nx - min_x) <= snap_dist:
+                nx = min_x
+            elif abs(nx - max_x) <= snap_dist:
+                nx = max_x
+            if abs(ny - min_y) <= snap_dist:
+                ny = min_y
+            elif abs(ny - max_y) <= snap_dist:
+                ny = max_y
+        return QPoint(int(nx), int(ny))
 
     def _restore_position(self) -> None:
         state = load_state()
         pos = state.get("orb_pos")
         if isinstance(pos, list) and len(pos) == 2:
-            self.move(int(pos[0]), int(pos[1]))
+            self.move(self._clamp_and_snap(int(pos[0]), int(pos[1]), snap=False))
             return
         screen = QApplication.primaryScreen()
         if screen:
             geo = screen.availableGeometry()
-            self.move(geo.right() - self._canvas - 28, geo.bottom() - self._canvas - 28)
+            self.move(geo.right() - self._canvas - 24, geo.bottom() - self._canvas - 24)
 
     def _save_position(self) -> None:
         state = load_state()
@@ -186,8 +223,39 @@ class OrbWidget(QWidget):
         self._on_screen()
 
     def _on_wake_show(self) -> None:
+        self._wake_pulse = 1.0
         self.appear()
         self._on_wake()
+
+    def _apply_ghost_flags(self, enabled: bool) -> None:
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, bool(enabled))
+        try:
+            hwnd = int(self.winId())
+            user32 = ctypes.windll.user32
+            gwl_exstyle = -20
+            ws_ex_layered = 0x00080000
+            ws_ex_transparent = 0x00000020
+            style = user32.GetWindowLongW(hwnd, gwl_exstyle)
+            if enabled:
+                style |= ws_ex_layered | ws_ex_transparent
+            else:
+                style &= ~ws_ex_transparent
+            user32.SetWindowLongW(hwnd, gwl_exstyle, style)
+        except Exception:
+            pass
+        if self._vis_dir == 0:
+            self.setWindowOpacity(0.72 if enabled else self._idle_opacity)
+
+    def set_ghost_mode(self, enabled: bool) -> None:
+        self._ghost = bool(enabled)
+        state = load_state()
+        state["ghost_mode"] = self._ghost
+        save_state(state)
+        self._apply_ghost_flags(self._ghost)
+        self.update()
+
+    def is_ghost_mode(self) -> bool:
+        return self._ghost
 
     def set_pinned(self, pinned: bool) -> None:
         self._pinned = bool(pinned)
@@ -340,6 +408,8 @@ class OrbWidget(QWidget):
             self._anim.setInterval(target_ms)
         dt = 0.016 if fast_mode else 0.033
         self._t_wall += dt
+        if self._wake_pulse > 0.0:
+            self._wake_pulse = max(0.0, self._wake_pulse - dt / 0.55)
         if self._preview_state and not previewing:
             self._preview_state = ""
             if self._state == "idle":
@@ -396,7 +466,7 @@ class OrbWidget(QWidget):
                 self._vis_dir = 0
                 self._anim.setInterval(33)
                 self.move(self._base_pos)
-                self.setWindowOpacity(1.0)
+                self.setWindowOpacity(0.72 if self._ghost else self._idle_opacity)
         elif self._vis_dir == -1:
             self._vis_elapsed += dt
             dur = 0.80
@@ -589,6 +659,17 @@ class OrbWidget(QWidget):
         else:
             p.drawImage(0, 0, qimg)
 
+        # First-second wake acknowledge pulse (instant feedback before cloud connects)
+        if self._wake_pulse > 0.01:
+            u = 1.0 - self._wake_pulse
+            eased = 1.0 - (1.0 - u) ** 2.4
+            rad = (self._canvas * 0.30) + eased * (self._canvas * 0.19)
+            alpha = int(round(max(0.0, (1.0 - u) ** 1.35) * 195))
+            pen = QPen(QColor(150, 228, 255, alpha), max(1.2, 2.6 * (1.0 - u * 0.6)))
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(QRectF(cx - rad, cy - rad, rad * 2.0, rad * 2.0))
+
         p.end()
 
     def enterEvent(self, event: Any) -> None:
@@ -620,7 +701,9 @@ class OrbWidget(QWidget):
     def mouseReleaseEvent(self, event: Any) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             if self._dragged:
-                self._base_pos = QPoint(self.x(), self.y())
+                snapped = self._clamp_and_snap(self.x(), self.y(), snap=True)
+                self.move(snapped)
+                self._base_pos = QPoint(snapped.x(), snapped.y())
                 self._save_position()
             else:
                 self._on_toggle()
@@ -652,6 +735,12 @@ class OrbWidget(QWidget):
         a_mute = QAction("Mute / Unmute Mic", menu)
         a_mute.triggered.connect(lambda: self._on_mute())
         menu.addAction(a_mute)
+
+        a_ghost = QAction("Ghost Mode (Click-Through)", menu)
+        a_ghost.setCheckable(True)
+        a_ghost.setChecked(self._ghost)
+        a_ghost.triggered.connect(lambda checked: self.set_ghost_mode(bool(checked)))
+        menu.addAction(a_ghost)
 
         a_pin = QAction("Pin on Screen (Stay Visible)", menu)
         a_pin.setCheckable(True)

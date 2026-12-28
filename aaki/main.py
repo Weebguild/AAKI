@@ -78,6 +78,10 @@ def main() -> int:
         if orb_ref:
             orb_ref[0].pin_changed.emit(pinned)
 
+    def on_ghost_change(enabled: bool) -> None:
+        if orb_ref:
+            orb_ref[0].ghost_changed.emit(enabled)
+
     def on_hide_now() -> None:
         if orb_ref:
             orb_ref[0].hide_requested.emit()
@@ -96,6 +100,7 @@ def main() -> int:
         timers=timers,
         reminders=reminders,
         on_pin_change=on_pin_change,
+        on_ghost_change=on_ghost_change,
         on_hide_now=on_hide_now,
         on_vision_change=on_vision_change,
         on_preview_state=on_preview_state,

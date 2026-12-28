@@ -30,6 +30,14 @@
                            Ctrl + Space, or click the tray icon to wake it.
                            Say "stay on screen" to pin it, or "disappear" /
                            "go away" to finish replying and vanish at once.
+- Ghost mode (click-thru): Say "turn on ghost mode" / "click-through mode" so
+                           mouse clicks pass through the orb (subtle opacity).
+                           Say "exit ghost mode" / "make orb clickable" or use
+                           the system tray menu to restore normal clicking.
+- Edge snap & wake pulse:  Dragging near any screen edge/corner snaps cleanly
+                           (24px margin, multi-monitor safe). Saying "AAKI"
+                           triggers an instant silver-cyan acknowledge ring
+                           before the Gemini WebSocket finishes connecting.
 - Multi-turn chat:         Stays open naturally until 10s of real silence
                            (4s after finishing a quick task like setting a
                            timer, so the timer keeps ticking locally at ZERO
