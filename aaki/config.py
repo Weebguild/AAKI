@@ -154,7 +154,7 @@ def build_system_instruction(cfg: dict[str, Any]) -> str:
         "- Ghost mode (click-through): orb_visibility(mode='ghost') / 'solid'.\n"
         "- Dictation: 'go into dictation mode' / 'start transcribing' -> brief 'Go ahead' + start_dictation (press_enter=true if 'and send it'). 'send it'/'hit enter' -> clipboard_write(text='', press_enter=true).\n"
         "- Vision Mode: 'watch my screen' -> vision_mode(enabled=true); stop -> false.\n"
-        "- Phone Link: confirm briefly before placing a real call via phone_action(action='call'). SMS pre-fills only (never auto-sends).\n"
+        "- Phone Link: confirm briefly before placing a real call via phone_action(action='call'). Contact names may be Hinglish — if phone_action returns ambiguous/suggestions, ask the user which match they meant. SMS pre-fills only.\n"
         "- Health / active API key #/total: ALWAYS call get_aaki_diagnostics first and report plainly.\n"
         "- Orb visuals: dark liquid-chrome orb (error=agitated crimson, muted=gunmetal slash), Vision magnetic-lens, 5-band crystal-sphere Timer, 60 FPS 23-droplet ferrofluid appear/disappear.\n"
         "- Local files: config.yaml, routines.yaml, memory.json, reminders.json, notes.md, .env, aaki.log."

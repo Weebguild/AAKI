@@ -364,7 +364,7 @@ class ToolExecutor:
             {"name": "run_routine", "description": "Run routines.yaml macro.", "parameters": {"type": "OBJECT", "properties": {"name": {"type": "STRING"}}, "required": ["name"]}},
             {"name": "check_inbox", "description": "Read/search Gmail (read-only).", "parameters": {"type": "OBJECT", "properties": {"limit": {"type": "INTEGER"}, "unread_only": {"type": "BOOLEAN"}, "query": {"type": "STRING"}}}},
             {"name": "draft_email", "description": "Save Gmail draft (never sends).", "parameters": {"type": "OBJECT", "properties": {"to": {"type": "STRING"}, "subject": {"type": "STRING"}, "body": {"type": "STRING"}}, "required": ["to", "subject", "body"]}},
-            {"name": "phone_action", "description": "Phone Link: open, call (contact/number; confirm first), sms (pre-fill message), save_contact, list_contacts, delete_contact.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "contact": {"type": "STRING"}, "number": {"type": "STRING"}, "message": {"type": "STRING"}}, "required": ["action"]}},
+            {"name": "phone_action", "description": "Phone Link: open, call, sms (pre-fill), search (fuzzy/Hinglish), save_contact, list_contacts, delete_contact. Confirm before calling.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "contact": {"type": "STRING"}, "number": {"type": "STRING"}, "message": {"type": "STRING"}}, "required": ["action"]}},
             {"name": "orb_visibility", "description": "Orb: pin/hide/ghost/solid.", "parameters": {"type": "OBJECT", "properties": {"mode": {"type": "STRING"}}, "required": ["mode"]}},
             {"name": "get_aaki_diagnostics", "description": "Health, active API key #/total, cooldowns & logs.", "parameters": {"type": "OBJECT", "properties": {}}},
             {"name": "preview_state", "description": "Visual preview (N sec): idle/connecting/listening/thinking/speaking/muted/error/vision/timer/appear/disappear.", "parameters": {"type": "OBJECT", "properties": {"state": {"type": "STRING"}, "seconds": {"type": "NUMBER"}}, "required": ["state"]}},
@@ -835,25 +835,103 @@ class ToolExecutor:
     def _save_contacts(self, contacts: dict[str, str]) -> None:
         self._contacts_path().write_text(json.dumps(contacts, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    def _resolve_number(self, contact_or_num: str) -> tuple[str | None, str]:
+    @staticmethod
+    def _hinglish_key(text: str) -> str:
+        """Normalize common Hinglish/Indian-English spelling variants to a phonetic skeleton."""
+        import re
+
+        s = (text or "").lower().strip()
+        # Drop trailing parenthetical label like "(Mobile)" / "(Work)" for primary matching
+        s = re.sub(r"\([^)]*\)", " ", s)
+        s = re.sub(r"[^a-z0-9\s]", " ", s)
+        for src, dst in (
+            ("ph", "f"), ("bh", "b"), ("dh", "d"), ("gh", "g"),
+            ("kh", "k"), ("th", "t"), ("jh", "j"), ("sh", "s"),
+            ("ch", "c"), ("zh", "z"), ("ee", "i"), ("ea", "i"),
+            ("oo", "u"), ("ou", "u"), ("aa", "a"), ("ai", "e"),
+            ("ay", "e"), ("au", "o"), ("ow", "o"), ("iy", "i"),
+            ("v", "w"), ("z", "j"), ("q", "k"), ("x", "ks"),
+        ):
+            s = s.replace(src, dst)
+        # Collapse repeated characters ("chhotu" -> "chotu", "kannu" -> "kanu")
+        s = re.sub(r"(.)\1+", r"\1", s)
+        return re.sub(r"\s+", " ", s).strip()
+
+    def _match_contacts(self, query: str) -> list[tuple[float, str, str]]:
+        """Rank contacts using exact, token, Hinglish-phonetic, and fuzzy matching."""
+        import difflib
+
+        raw_q = (query or "").strip().lower()
+        phon_q = self._hinglish_key(raw_q)
+        if not raw_q:
+            return []
+        contacts = self._load_contacts()
+        scored: list[tuple[float, str, str]] = []
+        for name, num in contacts.items():
+            nl = name.lower().strip()
+            pn = self._hinglish_key(name)
+            if nl == raw_q:
+                score = 1.00
+            elif phon_q and pn == phon_q:
+                score = 0.96
+            elif raw_q in nl.split():
+                score = 0.93
+            elif phon_q and phon_q in pn.split():
+                score = 0.90
+            elif raw_q in nl:
+                score = 0.84
+            elif phon_q and len(phon_q) >= 3 and phon_q in pn:
+                score = 0.80
+            else:
+                s_raw = difflib.SequenceMatcher(None, raw_q, nl).ratio()
+                s_phon = difflib.SequenceMatcher(None, phon_q, pn).ratio() if phon_q and pn else 0.0
+                # Also compare query against each individual token ("first name" / "nickname")
+                tok_best = 0.0
+                for tok in pn.split():
+                    r_tok = difflib.SequenceMatcher(None, phon_q, tok).ratio() if phon_q else 0.0
+                    if r_tok > tok_best:
+                        tok_best = r_tok
+                score = max(s_raw, s_phon, tok_best * 0.96)
+            if score >= 0.56:
+                scored.append((score, name, num))
+        scored.sort(key=lambda x: (-x[0], len(x[1]), x[1].lower()))
+        return scored
+
+    def _resolve_contact(self, contact_or_num: str) -> dict[str, Any]:
+        """Resolve a phone number OR Hinglish contact name safely without guessing wrong."""
         raw = (contact_or_num or "").strip()
         if not raw:
-            return None, ""
-        # Check saved contacts first (exact case-insensitive, then substring)
-        contacts = self._load_contacts()
-        low = raw.lower()
-        for name, num in contacts.items():
-            if name.lower() == low:
-                return num, name
-        for name, num in contacts.items():
-            if low in name.lower():
-                return num, name
-        # Otherwise accept direct phone number (digits + optional leading +)
+            return {"ok": False, "error": "Provide a contact name or phone number."}
+        # Direct phone number check first
         cleaned = "".join(ch for ch in raw if ch.isdigit() or ch == "+")
         digits = "".join(ch for ch in cleaned if ch.isdigit())
-        if len(digits) >= 7:
-            return cleaned, raw
-        return None, raw
+        if len(digits) >= 7 and len(digits) >= len([c for c in raw if c.isalpha()]):
+            return {"ok": True, "number": cleaned, "name": raw}
+
+        ranked = self._match_contacts(raw)
+        if not ranked:
+            return {"ok": False, "error": f"No contact matching '{raw}'."}
+        top_score, top_name, top_num = ranked[0]
+        # Ambiguity guard: if 2+ contacts tie closely, let AAKI ask instead of dialing the wrong one!
+        close = [
+            {"name": n, "number": num, "score": round(sc, 2)}
+            for sc, n, num in ranked[:5]
+            if sc >= 0.70 and (top_score - sc) <= 0.07
+        ]
+        if len(close) > 1 and top_score < 0.99:
+            return {
+                "ok": False,
+                "ambiguous": True,
+                "candidates": close,
+                "note": "Multiple close matches found; ask the user which one they mean.",
+            }
+        if top_score < 0.68:
+            return {
+                "ok": False,
+                "suggestions": [{"name": n, "number": num, "score": round(sc, 2)} for sc, n, num in ranked[:5]],
+                "note": "No confident match; read these close suggestions and ask the user to confirm.",
+            }
+        return {"ok": True, "number": top_num, "name": top_name, "score": round(top_score, 2)}
 
     def _tool_phone_action(self, action: str, contact: str = "", number: str = "", message: str = "") -> dict[str, Any]:
         from urllib.parse import quote
@@ -862,6 +940,9 @@ class ToolExecutor:
         if act in ("open", "launch", "show"):
             os.startfile("ms-phone:")
             return {"ok": True, "opened": "Phone Link"}
+        if act in ("search", "find", "lookup"):
+            matches = self._match_contacts(contact or number)[:8]
+            return {"ok": True, "matches": [{"name": n, "number": num, "score": round(sc, 2)} for sc, n, num in matches]}
         if act in ("list_contacts", "list", "contacts"):
             return {"ok": True, "contacts": self._load_contacts()}
         if act in ("save_contact", "save", "add_contact", "add"):
@@ -883,20 +964,20 @@ class ToolExecutor:
             self._save_contacts(contacts)
             return {"ok": True, "deleted": match}
         if act in ("call", "dial"):
-            resolved, label = self._resolve_number(number or contact)
-            if not resolved:
-                return {"ok": False, "error": f"No saved contact or valid number for '{number or contact}'. Save it first or provide the number."}
-            os.startfile(f"tel:{resolved}")
-            return {"ok": True, "action": "call", "contact": label, "number": resolved}
+            res = self._resolve_contact(number or contact)
+            if not res.get("ok"):
+                return res
+            os.startfile(f"tel:{res['number']}")
+            return {"ok": True, "action": "call", "contact": res["name"], "number": res["number"]}
         if act in ("sms", "text", "message"):
-            resolved, label = self._resolve_number(number or contact)
-            if not resolved:
-                return {"ok": False, "error": f"No saved contact or valid number for '{number or contact}'."}
-            uri = f"sms:{resolved}"
+            res = self._resolve_contact(number or contact)
+            if not res.get("ok"):
+                return res
+            uri = f"sms:{res['number']}"
             if message and message.strip():
                 uri += f"?body={quote(message.strip())}"
             os.startfile(uri)
-            return {"ok": True, "action": "sms_prefilled", "contact": label, "number": resolved, "note": "Pre-filled in Phone Link; user presses Send."}
+            return {"ok": True, "action": "sms_prefilled", "contact": res["name"], "number": res["number"], "note": "Pre-filled in Phone Link; user presses Send."}
         return {"ok": False, "error": f"Unknown phone_action: {action}"}
 
     def _tool_draft_email(self, to: str, subject: str, body: str) -> dict[str, Any]:
