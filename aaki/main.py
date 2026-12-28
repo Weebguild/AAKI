@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import sys
+import time
 
 
 
@@ -97,6 +98,16 @@ def main() -> int:
         if orb_ref:
             orb_ref[0].preview_requested.emit(state, seconds)
 
+    def on_start_dictation_from_voice() -> None:
+        # Let AAKI finish its short "Go ahead." cue before releasing the mic into dictation
+        def _switch() -> None:
+            time.sleep(0.95)
+            dictation.start(return_to_live=True)
+
+        import threading
+
+        threading.Thread(target=_switch, daemon=True, name="aaki-dictate-handoff").start()
+
     engine = GeminiLiveEngine(
         on_state=on_state,
         on_level=on_level,
@@ -107,6 +118,7 @@ def main() -> int:
         on_hide_now=on_hide_now,
         on_vision_change=on_vision_change,
         on_preview_state=on_preview_state,
+        on_start_dictation=on_start_dictation_from_voice,
     )
 
     hk_cfg = cfg.get("hotkeys", {}) or {}
@@ -119,6 +131,7 @@ def main() -> int:
         on_level=on_level,
         on_done_chime=lambda: orb_ref[0].chime_requested.emit() if orb_ref else None,
         stop_live_if_active=lambda: engine.stop_session() if engine.active else None,
+        on_return_to_live=lambda: engine.start_session(send_screen=False) if not engine.active else None,
     )
 
     def quit_app() -> None:

@@ -84,11 +84,14 @@ class DictationEngine:
         on_level: Callable[[float], None],
         on_done_chime: Callable[[], None],
         stop_live_if_active: Callable[[], None] | None = None,
+        on_return_to_live: Callable[[], None] | None = None,
     ) -> None:
         self._on_state = on_state
         self._on_level = on_level
         self._on_done_chime = on_done_chime
         self._stop_live_if_active = stop_live_if_active
+        self._on_return_to_live = on_return_to_live
+        self._return_to_live = False
         self._active = False
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -103,7 +106,7 @@ class DictationEngine:
             return
         self.start()
 
-    def start(self) -> None:
+    def start(self, return_to_live: bool = False) -> None:
         if self._active:
             return
         if not get_api_keys():
@@ -111,6 +114,7 @@ class DictationEngine:
             return
         if self._stop_live_if_active:
             self._stop_live_if_active()
+        self._return_to_live = bool(return_to_live)
         self._stop_event.clear()
         self._active = True
         self._thread = threading.Thread(target=self._run, daemon=True, name="aaki-dictation")
@@ -185,13 +189,21 @@ class DictationEngine:
         self._on_level(0.0)
         if not chunks or not heard_speech:
             self._on_state("idle", "No speech detected")
+            should_return = self._return_to_live
+            self._return_to_live = False
             self._active = False
+            if should_return and self._on_return_to_live:
+                self._on_return_to_live()
             return
 
         pcm = np.concatenate(chunks)
         if pcm.size < int(_SAMPLE_RATE * 0.25):
             self._on_state("idle", "Dictation too short")
+            should_return = self._return_to_live
+            self._return_to_live = False
             self._active = False
+            if should_return and self._on_return_to_live:
+                self._on_return_to_live()
             return
 
         self._on_state("thinking", "Transcribing…")
@@ -212,4 +224,9 @@ class DictationEngine:
         _paste_preserving_clipboard(text)
         self._on_done_chime()
         self._on_state("idle", f"Pasted ({len(text)} chars)")
+        should_return = self._return_to_live
+        self._return_to_live = False
         self._active = False
+        if should_return and self._on_return_to_live:
+            time.sleep(0.35)
+            self._on_return_to_live()

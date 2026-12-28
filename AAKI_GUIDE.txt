@@ -84,7 +84,7 @@
                  amber compress, pause freeze, final-5s pulse) & audio alert
 
 
-4. EVERYTHING AAKI CAN DO (34 ULTRA-LEAN TOOLS)
+4. EVERYTHING AAKI CAN DO (35 ULTRA-LEAN TOOLS)
 ------------------------------------
 
 [APPS & WINDOWS]
@@ -131,12 +131,12 @@
   - Search files:    "Find files named resume in Downloads"
   - Clipboard read:  "Explain what I just copied" / "Rewrite my clipboard"
   - Clipboard write: "Copy that to my clipboard" / "Paste that here"
-  - Dictation/type:  Press Ctrl + Alt + Space (dedicated gemini-2.5-flash
-                     transcribe — separate quota from Gemini Live! Stops on
-                     2s silence or second tap, pastes cleanly, preserves your
-                     clipboard, and plays timer_complete.mp3 chime when done).
-                     Or via voice: "Type: ..." / "Type ... and hit enter" /
-                     "Replace this box with ..."
+  - Dictation/type:  Press Ctrl + Alt + Space OR say "Go into dictation mode" /
+                     "Start transcribing" (dedicated gemini-2.5-flash —
+                     separate quota from Gemini Live! Stops on 2s silence or
+                     second tap, pastes cleanly, preserves clipboard, plays
+                     timer_complete.mp3 chime, and returns to Live when
+                     started by voice). Also: "Type: ..." / "Type ... and hit enter"
   - YouTube search:  "Search YouTube for..."
   - Dev workspace:   "Open my AAKI project in VS Code" / "Git status in AAKI"
 

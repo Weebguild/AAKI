@@ -47,6 +47,7 @@ class GeminiLiveEngine:
         on_hide_now: Callable[[], None] | None = None,
         on_vision_change: Callable[[bool], None] | None = None,
         on_preview_state: Callable[[str, float], None] | None = None,
+        on_start_dictation: Callable[[], None] | None = None,
     ) -> None:
         self._on_state = on_state
         self._on_level = on_level
@@ -57,6 +58,7 @@ class GeminiLiveEngine:
         self._on_hide_now = on_hide_now
         self._on_vision_change = on_vision_change
         self._on_preview_state = on_preview_state
+        self._on_start_dictation = on_start_dictation
         self._vision_mode = False
         self._vision_pulse_timer: threading.Timer | None = None
         self._pending_sleep = False
@@ -94,6 +96,7 @@ class GeminiLiveEngine:
             on_hide_now=self._request_hide,
             on_vision_change=self.set_vision_mode,
             on_preview_state=self._on_preview_state,
+            on_start_dictation=self._on_start_dictation,
             get_key_status=self.get_key_status,
         )
 
