@@ -109,7 +109,7 @@ class GeminiLiveEngine:
         )
 
     def _live_model(self) -> str:
-        return str(self._cfg.get("model", "gemini-live-1"))
+        return str(load_config().get("model", "gemini-live-1"))
 
     def _request_sleep(self) -> None:
         self._pending_sleep = True
