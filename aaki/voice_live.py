@@ -90,6 +90,8 @@ class GeminiLiveEngine:
         self._speak_end_at = 0.0
         self._fading_out = False
         self._fade_gain = 1.0
+        self._clear_out_buf = False
+        self._drop_until = 0.0
         self._barge_open_until = 0.0
         self._barge_hits = 0
         self._last_activity = time.monotonic()
@@ -221,6 +223,8 @@ class GeminiLiveEngine:
         if self._loop and self._stop_event:
             self._loop.call_soon_threadsafe(self._stop_event.set)
         self._fading_out = True
+        self._clear_out_buf = True
+        self._drop_until = time.monotonic() + 1.0
         self._clear_playback()
         self._on_level(0.0)
         self._on_state("idle", "Idle")
@@ -437,7 +441,7 @@ class GeminiLiveEngine:
                 del out_buf[:needed]
                 samples = np.frombuffer(chunk, dtype=np.int16).astype(np.float32)
                 if self._fading_out:
-                    step = 1.0 / max(1.0, out_rate * 0.12 / frames)
+                    step = 1.0 / max(1.0, out_rate * 0.08 / frames)
                     g0 = self._fade_gain
                     g1 = max(0.0, g0 - step)
                     env = np.linspace(g0, g1, frames, dtype=np.float32)
@@ -446,10 +450,18 @@ class GeminiLiveEngine:
                     if g1 <= 0.001:
                         out_buf.clear()
                         self._clear_playback()
+                        self._clear_out_buf = False
                         self._fading_out = False
                         self._fade_gain = 1.0
                         self._speaking = False
                         self._on_level(0.0)
+                elif self._clear_out_buf:
+                    out_buf.clear()
+                    self._clear_playback()
+                    self._clear_out_buf = False
+                    self._speaking = False
+                    samples.fill(0.0)
+                    self._on_level(0.0)
                 else:
                     self._fade_gain = 1.0
                     self._speaking = True
@@ -464,6 +476,7 @@ class GeminiLiveEngine:
                         arr *= np.linspace(self._fade_gain, 0.0, arr.size, dtype=np.float32)
                         self._fading_out = False
                         self._fade_gain = 1.0
+                        self._clear_out_buf = False
                     outdata[: arr.size, 0] = np.clip(arr, -32768.0, 32767.0).astype(np.int16)
                     outdata[arr.size :, 0] = 0
                 else:
@@ -485,6 +498,8 @@ class GeminiLiveEngine:
             opened_at = time.monotonic()
             self._last_activity = opened_at
             self._speech_hits = 0
+            self._clear_out_buf = False
+            self._drop_until = 0.0
             self._last_vision_thumb = None
             self._last_vision_sent_at = 0.0
             log.info("Live session opened (key #%d).", self._last_key_index)
@@ -530,20 +545,28 @@ class GeminiLiveEngine:
                             if sc:
                                 if getattr(sc, "interrupted", False):
                                     self._fading_out = True
+                                    self._clear_out_buf = True
+                                    self._drop_until = time.monotonic() + 0.45
                                     self._clear_playback()
                                     self._last_activity = time.monotonic()
                                     self._on_state("listening", "Listening")
                                 mt = getattr(sc, "model_turn", None)
                                 if mt and getattr(mt, "parts", None):
+                                    now_rx = time.monotonic()
+                                    if now_rx < self._drop_until:
+                                        # Drop stale trailing audio chunks from an interrupted/stopped turn
+                                        continue
                                     for part in mt.parts:
                                         inline = getattr(part, "inline_data", None)
                                         if inline and getattr(inline, "data", None):
                                             self._fading_out = False
                                             self._fade_gain = 1.0
-                                            self._last_activity = time.monotonic()
+                                            self._clear_out_buf = False
+                                            self._last_activity = now_rx
                                             self._on_state("speaking", "Speaking")
                                             self._out_q.put(inline.data)
                                 if getattr(sc, "turn_complete", False):
+                                    self._drop_until = 0.0
                                     self._last_activity = time.monotonic()
                                     if self._pending_sleep:
                                         self._pending_turn_done = True
