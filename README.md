@@ -10,7 +10,7 @@ Powered by the **Gemini Live API** and an ultra-light offline **Vosk** wake-word
 ![Windows](https://img.shields.io/badge/Platform-Windows-0078D6?style=flat-square&logo=windows&logoColor=white)
 ![Gemini Live](https://img.shields.io/badge/Voice-Gemini%20Live-8E75B2?style=flat-square)
 ![Wake Word](https://img.shields.io/badge/Wake%20Word-Offline%20Vosk-222?style=flat-square)
-![Tools](https://img.shields.io/badge/Built--in%20Tools-35-111?style=flat-square)
+![Tools](https://img.shields.io/badge/Built--in%20Tools-36-111?style=flat-square)
 
 </div>
 
@@ -75,7 +75,7 @@ Procedural HiDPI shaders in pure NumPy—no videos, no image sequences, silky-sm
 
 ---
 
-## What AAKI Can Do (35 Tools)
+## What AAKI Can Do (36 Tools)
 
 | Category | Try Saying... |
 |---|---|
@@ -85,6 +85,7 @@ Procedural HiDPI shaders in pure NumPy—no videos, no image sequences, silky-sm
 | **Screen & Vision** | *"What's on my screen?"*, *"Watch my screen"* (continuous Vision Mode), *"Stop watching my screen"* |
 | **Web & Weather** | *"Search the web for..."*, *"What's the weather?"*, *"Check CPU, RAM & battery"* |
 | **Gmail (safe)** | *"Check my inbox"*, *"Search emails from..."*, *"Draft an email to..."* — **never sends automatically** |
+| **Phone Link** | *"Open my phone"*, *"Call Mom"* (confirms first), *"Text Sam running late"* (pre-fills only), *"Save Mom's number as..."* |
 | **Files & Dictation** | *"Open Downloads"*, *"Find resume in Downloads"*, *"Explain what I just copied"*, *"Go into dictation mode"* (~1s silence stop, cleans fillers, end with *"send it"* to press Enter, auto-returns to live after chime) |
 | **Timers** | *"Set a 5-min timer"*, *"Add 2 min"*, *"Take off 30 s"*, *"Pause / resume / cancel"* — plays `timer_complete.mp3` at `0` |
 | **Reminders** | *"Every weekday at 9 AM stretch"*, *"Drink water every 2h, high priority"*, *"Snooze 15 min"*, *"What's due today?"*, *"Mark water done"*, *"Clear done"* |
@@ -119,7 +120,7 @@ aaki/
   dictation.py       Dedicated Gemini Flash verbatim dictation + paste + chime
   wakeword.py        Energy-gated offline Vosk wake-word listener
   hotkeys.py         Native Win32 global hotkeys
-  tools.py           All 35 tool declarations and handlers
+  tools.py           All 36 tool declarations and handlers
   gmail_tool.py      Read & draft-only IMAP Gmail helper
   reminders.py       Persistent recurring/snoozable reminder engine
   config.py          Config, memory, routines & self-knowledge prompt builder

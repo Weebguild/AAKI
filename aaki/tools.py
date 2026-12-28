@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -51,6 +52,9 @@ _APP_ALIASES: dict[str, str] = {
     "code": "code",
     "settings": "ms-settings:",
     "spotify": "spotify:",
+    "phone link": "ms-phone:",
+    "phone": "ms-phone:",
+    "your phone": "ms-phone:",
     "discord": "discord:",
     "telegram": "tg:",
     "task manager": "taskmgr",
@@ -360,6 +364,7 @@ class ToolExecutor:
             {"name": "run_routine", "description": "Run routines.yaml macro.", "parameters": {"type": "OBJECT", "properties": {"name": {"type": "STRING"}}, "required": ["name"]}},
             {"name": "check_inbox", "description": "Read/search Gmail (read-only).", "parameters": {"type": "OBJECT", "properties": {"limit": {"type": "INTEGER"}, "unread_only": {"type": "BOOLEAN"}, "query": {"type": "STRING"}}}},
             {"name": "draft_email", "description": "Save Gmail draft (never sends).", "parameters": {"type": "OBJECT", "properties": {"to": {"type": "STRING"}, "subject": {"type": "STRING"}, "body": {"type": "STRING"}}, "required": ["to", "subject", "body"]}},
+            {"name": "phone_action", "description": "Phone Link: open, call (contact/number; confirm first), sms (pre-fill message), save_contact, list_contacts, delete_contact.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "contact": {"type": "STRING"}, "number": {"type": "STRING"}, "message": {"type": "STRING"}}, "required": ["action"]}},
             {"name": "orb_visibility", "description": "Orb: pin/hide/ghost/solid.", "parameters": {"type": "OBJECT", "properties": {"mode": {"type": "STRING"}}, "required": ["mode"]}},
             {"name": "get_aaki_diagnostics", "description": "Health, active API key #/total, cooldowns & logs.", "parameters": {"type": "OBJECT", "properties": {}}},
             {"name": "preview_state", "description": "Visual preview (N sec): idle/connecting/listening/thinking/speaking/muted/error/vision/timer/appear/disappear.", "parameters": {"type": "OBJECT", "properties": {"state": {"type": "STRING"}, "seconds": {"type": "NUMBER"}}, "required": ["state"]}},
@@ -813,6 +818,86 @@ class ToolExecutor:
         if query and query.strip():
             return gmail_tool.search_emails(query=query, limit=limit)
         return gmail_tool.check_inbox(limit=limit, unread_only=unread_only)
+
+    def _contacts_path(self) -> Path:
+        return ROOT_DIR / "contacts.json"
+
+    def _load_contacts(self) -> dict[str, str]:
+        p = self._contacts_path()
+        if not p.exists():
+            return {}
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def _save_contacts(self, contacts: dict[str, str]) -> None:
+        self._contacts_path().write_text(json.dumps(contacts, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    def _resolve_number(self, contact_or_num: str) -> tuple[str | None, str]:
+        raw = (contact_or_num or "").strip()
+        if not raw:
+            return None, ""
+        # Check saved contacts first (exact case-insensitive, then substring)
+        contacts = self._load_contacts()
+        low = raw.lower()
+        for name, num in contacts.items():
+            if name.lower() == low:
+                return num, name
+        for name, num in contacts.items():
+            if low in name.lower():
+                return num, name
+        # Otherwise accept direct phone number (digits + optional leading +)
+        cleaned = "".join(ch for ch in raw if ch.isdigit() or ch == "+")
+        digits = "".join(ch for ch in cleaned if ch.isdigit())
+        if len(digits) >= 7:
+            return cleaned, raw
+        return None, raw
+
+    def _tool_phone_action(self, action: str, contact: str = "", number: str = "", message: str = "") -> dict[str, Any]:
+        from urllib.parse import quote
+
+        act = action.strip().lower()
+        if act in ("open", "launch", "show"):
+            os.startfile("ms-phone:")
+            return {"ok": True, "opened": "Phone Link"}
+        if act in ("list_contacts", "list", "contacts"):
+            return {"ok": True, "contacts": self._load_contacts()}
+        if act in ("save_contact", "save", "add_contact", "add"):
+            name = contact.strip()
+            cleaned = "".join(ch for ch in (number or "").strip() if ch.isdigit() or ch == "+")
+            if not name or len("".join(c for c in cleaned if c.isdigit())) < 7:
+                return {"ok": False, "error": "Provide contact name and valid phone number."}
+            contacts = self._load_contacts()
+            contacts[name] = cleaned
+            self._save_contacts(contacts)
+            return {"ok": True, "saved": {name: cleaned}}
+        if act in ("delete_contact", "delete", "remove_contact", "remove"):
+            target = contact.strip().lower()
+            contacts = self._load_contacts()
+            match = next((k for k in contacts if k.lower() == target or target in k.lower()), None)
+            if not match:
+                return {"ok": False, "error": f"No saved contact matching '{contact}'."}
+            del contacts[match]
+            self._save_contacts(contacts)
+            return {"ok": True, "deleted": match}
+        if act in ("call", "dial"):
+            resolved, label = self._resolve_number(number or contact)
+            if not resolved:
+                return {"ok": False, "error": f"No saved contact or valid number for '{number or contact}'. Save it first or provide the number."}
+            os.startfile(f"tel:{resolved}")
+            return {"ok": True, "action": "call", "contact": label, "number": resolved}
+        if act in ("sms", "text", "message"):
+            resolved, label = self._resolve_number(number or contact)
+            if not resolved:
+                return {"ok": False, "error": f"No saved contact or valid number for '{number or contact}'."}
+            uri = f"sms:{resolved}"
+            if message and message.strip():
+                uri += f"?body={quote(message.strip())}"
+            os.startfile(uri)
+            return {"ok": True, "action": "sms_prefilled", "contact": label, "number": resolved, "note": "Pre-filled in Phone Link; user presses Send."}
+        return {"ok": False, "error": f"Unknown phone_action: {action}"}
 
     def _tool_draft_email(self, to: str, subject: str, body: str) -> dict[str, Any]:
         return gmail_tool.draft_email(to=to, subject=subject, body=body)

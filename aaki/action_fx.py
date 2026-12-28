@@ -78,6 +78,7 @@ def map_tool_to_action(tool_name: str, args: dict | None = None) -> str | None:
         "memory",
         "run_routine",
         "draft_email",
+        "phone_action",
         "organize_downloads",
     ):
         return "confirm"
