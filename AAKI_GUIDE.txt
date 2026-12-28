@@ -39,7 +39,7 @@
                            Live listening while hidden!). Say "AAKI", press
                            Ctrl + Space, or click the tray icon to wake it.
                            Say "stay on screen" to pin it, or "disappear" /
-                           "go away" to finish replying and vanish at once.
+                           "go away" to vanish instantly with NO goodbye delay!
 - Ghost mode (click-thru): Say "turn on ghost mode" / "click-through mode" so
                            mouse clicks pass through the orb (subtle opacity).
                            Say "exit ghost mode" / "make orb clickable" or use
@@ -49,6 +49,9 @@
                            triggers an instant silver-cyan acknowledge ring
                            before the Gemini WebSocket finishes connecting.
 - Multi-turn chat:         Stays open naturally until 8s of real silence
+- Audio ducking (Echo Dot): While AAKI is listening/speaking/dictating, other
+                           apps smoothly lower to 22% volume and restore back
+                           to 100% automatically when idle (duck_other_apps).
                            (5s after finishing a quick task like setting a
                            timer, so the timer keeps ticking locally at ZERO
                            API quota cost!).

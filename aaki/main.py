@@ -11,6 +11,7 @@ import time
 
 from PySide6.QtWidgets import QApplication
 
+from aaki.audio_duck import AudioDucker
 from aaki.config import ROOT_DIR, load_config
 from aaki.dictation import DictationEngine
 from aaki.hotkeys import GlobalHotkeyListener
@@ -112,6 +113,12 @@ def main() -> int:
 
         threading.Thread(target=_switch, daemon=True, name="aaki-dictate-handoff").start()
 
+    audio_cfg = cfg.get("audio", {}) or {}
+    ducker = AudioDucker(
+        enabled=bool(audio_cfg.get("duck_other_apps", True)),
+        duck_level=float(audio_cfg.get("duck_level", 0.22)),
+    )
+
     engine = GeminiLiveEngine(
         on_state=on_state,
         on_level=on_level,
@@ -124,6 +131,7 @@ def main() -> int:
         on_preview_state=on_preview_state,
         on_start_dictation=on_start_dictation_from_voice,
         on_action_fx=on_action_fx,
+        ducker=ducker,
     )
 
     hk_cfg = cfg.get("hotkeys", {}) or {}
@@ -138,9 +146,11 @@ def main() -> int:
         stop_live_if_active=lambda: engine.stop_session() if engine.active else None,
         on_return_to_live=lambda: engine.start_session(send_screen=False) if not engine.active else None,
         on_action_fx=on_action_fx,
+        ducker=ducker,
     )
 
     def quit_app() -> None:
+        ducker.restore_all()
         reminders.stop()
         dictation.stop()
         wake.stop()

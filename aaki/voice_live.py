@@ -51,6 +51,7 @@ class GeminiLiveEngine:
         on_preview_state: Callable[[str, float], None] | None = None,
         on_start_dictation: Callable[[bool], None] | None = None,
         on_action_fx: Callable[[str], None] | None = None,
+        ducker: Any | None = None,
     ) -> None:
         self._on_state = on_state
         self._on_level = on_level
@@ -63,6 +64,7 @@ class GeminiLiveEngine:
         self._on_preview_state = on_preview_state
         self._on_start_dictation = on_start_dictation
         self._on_action_fx = on_action_fx
+        self._ducker = ducker
         self._vision_mode = False
         self._vision_pulse_timer: threading.Timer | None = None
         self._pending_sleep = False
@@ -117,10 +119,13 @@ class GeminiLiveEngine:
         self._pending_since = time.monotonic()
 
     def _request_hide(self) -> None:
-        self._pending_sleep = True
-        self._pending_hide = True
+        # Instant, snappy, silent disappear — zero goodbye delay!
+        self._pending_sleep = False
+        self._pending_hide = False
         self._pending_turn_done = False
-        self._pending_since = time.monotonic()
+        self.stop_session()
+        if self._on_hide_now:
+            self._on_hide_now()
 
     @property
     def active(self) -> bool:
@@ -279,6 +284,8 @@ class GeminiLiveEngine:
                 else:
                     self._on_state("error", str(last_exc)[:120])
         finally:
+            if self._ducker:
+                self._ducker.release()
             self._active = False
             self._session = None
             self._clear_playback()
@@ -462,6 +469,8 @@ class GeminiLiveEngine:
             self._drop_until = 0.0
             self._last_vision_thumb = None
             self._last_vision_sent_at = 0.0
+            if self._ducker:
+                self._ducker.acquire()
             log.info("Live session opened (key #%d).", self._last_key_index)
             self._session = session
             self._on_state("listening", "Listening")

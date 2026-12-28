@@ -32,6 +32,9 @@ audio:
   input_sample_rate: 16000
   output_sample_rate: 24000
   chunk_ms: 40
+  # Echo Dot-style audio ducking: lowers other apps while AAKI is active, then restores them.
+  duck_other_apps: true
+  duck_level: 0.22
   # Ignore wake word whenever laptop speakers are playing audio (videos, music, calls).
   # Uses zero-dep Windows WASAPI peak meter; set false on headphones if desired.
   ignore_speaker_audio: true

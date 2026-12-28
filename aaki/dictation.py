@@ -32,9 +32,9 @@ log = logging.getLogger("aaki.dictation")
 _SAMPLE_RATE = 16000
 _CHUNK_FRAMES = 800  # 50 ms
 _MAX_SECONDS = 45.0
-_SILENCE_STOP_S = 1.05
+_SILENCE_STOP_S = 1.65
 _INITIAL_WAIT_S = 6.0
-_SPEECH_RMS_THRESHOLD = 0.015
+_SPEECH_RMS_THRESHOLD = 0.008
 _MODELS = ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite")
 
 _TRANSCRIBE_PROMPT = (
@@ -111,6 +111,7 @@ class DictationEngine:
         stop_live_if_active: Callable[[], None] | None = None,
         on_return_to_live: Callable[[], None] | None = None,
         on_action_fx: Callable[[str], None] | None = None,
+        ducker: object | None = None,
     ) -> None:
         self._on_state = on_state
         self._on_level = on_level
@@ -118,6 +119,7 @@ class DictationEngine:
         self._stop_live_if_active = stop_live_if_active
         self._on_return_to_live = on_return_to_live
         self._on_action_fx = on_action_fx
+        self._ducker = ducker
         self._return_to_live = False
         self._press_enter = False
         self._active = False
@@ -186,12 +188,16 @@ class DictationEngine:
     def _run(self) -> None:
         chunks: list[np.ndarray] = []
         heard_speech = False
+        peak_rms = 0.0
+        stop_reason = "manual"
         last_speech_at = time.monotonic()
         started_at = last_speech_at
 
         self._on_state("listening", "Dictating… (tap Ctrl+Alt+Space to paste)")
         if self._on_action_fx:
             self._on_action_fx("dictate_start")
+        if self._ducker is not None:
+            self._ducker.acquire()
         try:
             with sd.InputStream(
                 samplerate=_SAMPLE_RATE,
@@ -205,6 +211,8 @@ class DictationEngine:
                     chunks.append(arr.copy())
 
                     rms = float(np.sqrt(np.mean((arr.astype(np.float32) / 32768.0) ** 2)))
+                    if rms > peak_rms:
+                        peak_rms = rms
                     lvl = min(1.0, rms * 10.0)
                     self._on_level(lvl)
 
@@ -213,10 +221,13 @@ class DictationEngine:
                         heard_speech = True
                         last_speech_at = now
                     elif heard_speech and (now - last_speech_at) >= _SILENCE_STOP_S:
+                        stop_reason = "silence"
                         break
                     elif not heard_speech and (now - started_at) >= _INITIAL_WAIT_S:
+                        stop_reason = "no_speech"
                         break
                     if (now - started_at) >= _MAX_SECONDS:
+                        stop_reason = "max_time"
                         break
         except Exception as exc:
             log.exception("Dictation recording error: %s", exc)
@@ -224,6 +235,16 @@ class DictationEngine:
             self._on_state("error", "Mic recording error")
             self._active = False
             return
+        finally:
+            if self._ducker is not None:
+                self._ducker.release()
+        log.info(
+            "Dictation stopped (reason=%s, dur=%.1fs, peak_rms=%.4f, heard=%s)",
+            stop_reason,
+            time.monotonic() - started_at,
+            peak_rms,
+            heard_speech,
+        )
 
         self._on_level(0.0)
         if not chunks or not heard_speech:
