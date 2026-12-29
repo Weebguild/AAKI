@@ -190,6 +190,12 @@ def fill_active_form(mode: str = "fill") -> dict[str, Any]:
     """Inspect or fill the active browser tab's form via the Zen/Firefox extension."""
     start_bridge_server()
     if not is_extension_connected():
+        # Give a briefly reconnecting extension up to 2.5s to poll in.
+        deadline = time.monotonic() + 2.5
+        while time.monotonic() < deadline and not is_extension_connected():
+            time.sleep(0.15)
+    if not is_extension_connected():
+        log.warning("fill_active_form(%s): extension not connected.", mode)
         return {
             "ok": False,
             "error": (
@@ -201,8 +207,10 @@ def fill_active_form(mode: str = "fill") -> dict[str, Any]:
 
     extracted = _send_command("extract")
     if not extracted.get("ok"):
+        log.warning("fill_active_form(%s) extract failed: %s", mode, extracted.get("error"))
         return extracted
     fields = extracted.get("fields") or []
+    log.info("fill_active_form(%s): extracted %d fields from %s", mode, len(fields), extracted.get("url", ""))
     if not fields:
         return {"ok": False, "error": "No fillable form fields found on the active tab."}
 

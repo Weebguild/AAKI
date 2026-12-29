@@ -40,24 +40,31 @@ async function pollOnce() {
     const cmd = await resp.json();
 
     if (cmd && cmd.action && cmd.action !== "none") {
-      const tab = await getActiveTab();
-      if (!tab || !tab.id) {
-        await postResult(cmd.id, { ok: false, error: "No active browser tab found." });
-      } else if (cmd.action === "extract") {
-        const data = await sendToTab(tab.id, { type: "extract_fields" });
-        await postResult(cmd.id, { ok: true, ...data });
-      } else if (cmd.action === "fill") {
-        const data = await sendToTab(tab.id, {
-          type: "fill_fields",
-          assignments: cmd.payload || [],
+      try {
+        const tab = await getActiveTab();
+        if (!tab || !tab.id) {
+          await postResult(cmd.id, { ok: false, error: "No active browser tab found." });
+        } else if (cmd.action === "extract") {
+          const data = await sendToTab(tab.id, { type: "extract_fields" });
+          await postResult(cmd.id, { ok: true, ...data });
+        } else if (cmd.action === "fill") {
+          const data = await sendToTab(tab.id, {
+            type: "fill_fields",
+            assignments: cmd.payload || [],
+          });
+          await postResult(cmd.id, data);
+        }
+      } catch (tabErr) {
+        await postResult(cmd.id, {
+          ok: false,
+          error: `Extension couldn't access this tab: ${String(tabErr?.message || tabErr)}`,
         });
-        await postResult(cmd.id, data);
       }
       delay = 120;
     }
   } catch (_err) {
-    failCount = Math.min(failCount + 1, 6);
-    delay = Math.min(5000, 1000 + failCount * 600);
+    failCount = Math.min(failCount + 1, 4);
+    delay = Math.min(2000, 800 + failCount * 300);
   } finally {
     pollTimer = setTimeout(pollOnce, delay);
   }
