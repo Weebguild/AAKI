@@ -154,6 +154,12 @@
                      first; if a Send/Submit button is visible, AAKI asks before
                      sending) / "Clear that box" / "Undo that" /
                      "Delete the last word" / "Delete that and write..."
+  - Profile & Forms: "Save my email as ... to my profile" / "Update my city to ..." /
+                     "What's in my profile?" (stored in git-ignored profile.json;
+                     blocks passwords/OTPs/cards/IDs).
+                     "Fill this form" / "What fields are on this form?" (uses
+                     extension/manifest.json loaded in Zen/Firefox -> local bridge
+                     on 127.0.0.1:47123 — never auto-submits).
   - Dictation/type:  Press Ctrl + Alt + Space OR say "Go into dictation mode" /
                      "Start transcribing" (dedicated gemini-2.5-flash —
                      separate quota from Gemini Live! Stops on ~1s silence or

@@ -31,7 +31,7 @@ from aaki.config import (
     load_routines,
     save_memory,
 )
-from aaki import gmail_tool
+from aaki import form_bridge, gmail_tool, profile as profile_vault
 from aaki.dictation import _paste_preserving_clipboard
 from aaki.reminders import ReminderManager
 from aaki.screen_text import click_screen, edit_active_text, locate_text_box
@@ -351,6 +351,8 @@ class ToolExecutor:
             {"name": "get_clipboard", "description": "Read Windows clipboard text.", "parameters": {"type": "OBJECT", "properties": {}}},
             {"name": "start_dictation", "description": "Enter Gemini Flash dictation mode (auto-returns after chime). press_enter=true to send.", "parameters": {"type": "OBJECT", "properties": {"press_enter": {"type": "BOOLEAN"}}}},
             {"name": "clipboard_write", "description": "Copy/paste/edit text in active or vision-targeted box. target='box name' finds & clicks it via Vision and detects any Send button. action='clear'|'undo'|'delete_word'|'backspace'|'select_all'|'send'. count repeats undo/delete_word/backspace. If has_send_button=true and press_enter=false, ask user if they want to send.", "parameters": {"type": "OBJECT", "properties": {"text": {"type": "STRING"}, "target": {"type": "STRING"}, "action": {"type": "STRING"}, "count": {"type": "INTEGER"}, "auto_paste": {"type": "BOOLEAN"}, "replace_all": {"type": "BOOLEAN"}, "press_enter": {"type": "BOOLEAN"}, "restore_clipboard": {"type": "BOOLEAN"}}}},
+            {"name": "profile", "description": "Manage local autofill profile.json (never stores passwords/OTPs/cards/IDs). action='set'|'get'|'summary'|'delete'; dotted keys ok (e.g. email, address.city, education.institution, links.github, custom.branch).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "key": {"type": "STRING"}, "value": {"type": "STRING"}}, "required": ["action"]}},
+            {"name": "fill_form", "description": "Fill or inspect the active Zen/Firefox browser tab's form using profile.json via local DOM bridge (never auto-submits or touches sensitive fields). mode='fill'|'inspect'.", "parameters": {"type": "OBJECT", "properties": {"mode": {"type": "STRING"}}}},
             {"name": "open_path", "description": "Open folder/project (in_vscode=true for VS Code).", "parameters": {"type": "OBJECT", "properties": {"target": {"type": "STRING"}, "in_vscode": {"type": "BOOLEAN"}}, "required": ["target"]}},
             {"name": "search_files", "description": "Find files by name in folder.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "folder": {"type": "STRING"}}, "required": ["query"]}},
             {"name": "organize_downloads", "description": "Sort Downloads (dry_run=true previews).", "parameters": {"type": "OBJECT", "properties": {"dry_run": {"type": "BOOLEAN"}}}},
@@ -1281,6 +1283,27 @@ class ToolExecutor:
             return res
 
         return self._tool_set_clipboard(text)
+
+    def _tool_profile(self, action: str, key: str = "", value: str = "") -> dict[str, Any]:
+        act = (action or "").strip().lower()
+        if act in ("set", "add", "update", "save"):
+            return profile_vault.set_profile_field(key, value)
+        if act in ("delete", "remove", "clear"):
+            return profile_vault.delete_profile_field(key)
+        if act in ("get", "read"):
+            flat = profile_vault.flat_profile()
+            k = (key or "").strip()
+            if k:
+                if k in flat:
+                    return {"ok": True, "key": k, "value": flat[k]}
+                return {"ok": False, "error": f"Profile field '{k}' is empty or not set."}
+            return {"ok": True, "profile": flat}
+        if act in ("summary", "list", "status"):
+            return {"ok": True, **profile_vault.profile_summary()}
+        return {"ok": False, "error": f"Unknown profile action: {action}"}
+
+    def _tool_fill_form(self, mode: str = "fill") -> dict[str, Any]:
+        return form_bridge.fill_active_form(mode=mode)
 
     def _tool_control_timer(self, action: str) -> dict[str, Any]:
         act = action.strip().lower()

@@ -1,0 +1,257 @@
+"""Localhost-only DOM form-filling bridge for the AAKI Zen/Firefox WebExtension.
+
+Listens strictly on 127.0.0.1:47123 (never exposed to the network).
+Extracts form fields from the active browser tab, maps them against the local
+git-ignored `profile.json` vault using `gemini-2.5-flash`, and fills confident
+matches without ever clicking Submit or touching sensitive fields.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import queue
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+from google import genai
+from google.genai import types
+
+from aaki import key_pool
+from aaki.profile import flat_profile
+
+log = logging.getLogger("aaki.form_bridge")
+
+BRIDGE_HOST = "127.0.0.1"
+BRIDGE_PORT = 47123
+_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite")
+
+_cmd_queue: queue.Queue[dict[str, Any]] = queue.Queue()
+_waiters: dict[str, tuple[threading.Event, dict[str, Any]]] = {}
+_waiters_lock = threading.Lock()
+_last_poll_at = 0.0
+_server: ThreadingHTTPServer | None = None
+_server_lock = threading.Lock()
+
+
+class _BridgeHandler(BaseHTTPRequestHandler):
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        return  # keep logs quiet
+
+    def _send_json(self, code: int, payload: dict[str, Any]) -> None:
+        raw = json.dumps(payload).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        self._send_json(200, {"ok": True})
+
+    def do_GET(self) -> None:  # noqa: N802
+        global _last_poll_at
+        if self.path.startswith("/health"):
+            self._send_json(200, {"ok": True, "extension_connected": is_extension_connected()})
+            return
+        if self.path.startswith("/poll"):
+            _last_poll_at = time.monotonic()
+            try:
+                cmd = _cmd_queue.get_nowait()
+            except queue.Empty:
+                cmd = {"action": "none"}
+            self._send_json(200, cmd)
+            return
+        self._send_json(404, {"ok": False, "error": "Not found"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        if not self.path.startswith("/result"):
+            self._send_json(404, {"ok": False, "error": "Not found"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(length) if length > 0 else b"{}"
+            data = json.loads(body.decode("utf-8"))
+        except Exception as exc:
+            self._send_json(400, {"ok": False, "error": str(exc)})
+            return
+        req_id = str(data.get("id") or "")
+        result = data.get("result") or {}
+        with _waiters_lock:
+            waiter = _waiters.pop(req_id, None)
+        if waiter:
+            evt, box = waiter
+            box["data"] = result
+            evt.set()
+        self._send_json(200, {"ok": True})
+
+
+def start_bridge_server() -> None:
+    """Start the localhost-only HTTP bridge daemon thread once."""
+    global _server
+    with _server_lock:
+        if _server is not None:
+            return
+        try:
+            srv = ThreadingHTTPServer((BRIDGE_HOST, BRIDGE_PORT), _BridgeHandler)
+            srv.daemon_threads = True
+            t = threading.Thread(target=srv.serve_forever, name="aaki-form-bridge", daemon=True)
+            t.start()
+            _server = srv
+            log.info("Form bridge listening on http://%s:%d", BRIDGE_HOST, BRIDGE_PORT)
+        except OSError as exc:
+            log.warning("Form bridge failed to bind %s:%d: %s", BRIDGE_HOST, BRIDGE_PORT, exc)
+
+
+def is_extension_connected(max_age_s: float = 12.0) -> bool:
+    return _last_poll_at > 0.0 and (time.monotonic() - _last_poll_at) <= max_age_s
+
+
+def _send_command(action: str, payload: Any = None, timeout_s: float = 8.0) -> dict[str, Any]:
+    start_bridge_server()
+    req_id = uuid.uuid4().hex
+    evt = threading.Event()
+    box: dict[str, Any] = {}
+    with _waiters_lock:
+        _waiters[req_id] = (evt, box)
+    _cmd_queue.put({"id": req_id, "action": action, "payload": payload})
+    if not evt.wait(timeout=timeout_s):
+        with _waiters_lock:
+            _waiters.pop(req_id, None)
+        return {"ok": False, "error": "Timed out waiting for Zen/Firefox extension."}
+    return box.get("data") or {"ok": False, "error": "Empty extension response."}
+
+
+def _map_fields_with_gemini(
+    fields: list[dict[str, Any]],
+    profile: dict[str, str],
+) -> list[dict[str, Any]]:
+    prompt = (
+        "Match these web form fields against the user's profile values.\n"
+        "Return ONLY valid JSON: an array of objects with keys:\n"
+        '  { "idx": integer, "label": string, "value": string, "confidence": number }\n'
+        "Rules:\n"
+        "- Only include a field when the profile genuinely contains the answer.\n"
+        "- For <select> fields with options, pick the exact matching option text.\n"
+        "- Never invent missing info; omit unknown fields.\n"
+        "- Never fill passwords, OTPs, card numbers, or government IDs.\n\n"
+        f"Profile:\n{json.dumps(profile, ensure_ascii=False)}\n\n"
+        f"Form fields:\n{json.dumps(fields, ensure_ascii=False)}"
+    )
+    last_err: Exception | None = None
+    for model in _MODELS:
+        for zero_idx, key in key_pool.ordered_keys(model):
+            idx = zero_idx + 1
+            try:
+                client = genai.Client(api_key=key)
+                resp = client.models.generate_content(
+                    model=model,
+                    contents=[prompt],
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        temperature=0.0,
+                    ),
+                )
+                raw = (getattr(resp, "text", None) or "").strip()
+                parsed = json.loads(raw)
+                key_pool.mark_healthy(key, model)
+                if not isinstance(parsed, list):
+                    return []
+                log.info("Form mapped %d assignments with %s (key #%d).", len(parsed), model, idx)
+                return [
+                    a for a in parsed
+                    if isinstance(a, dict)
+                    and a.get("idx") is not None
+                    and str(a.get("value") or "").strip()
+                    and float(a.get("confidence", 0.0) or 0.0) >= 0.55
+                ]
+            except Exception as exc:
+                last_err = exc
+                msg = str(exc).replace("\n", " ")
+                low = msg.lower()
+                if "404" in msg or "not_found" in low or "no longer available" in low:
+                    key_pool.mark_cooldown(key, model, 86400.0)
+                elif "429" in msg or "quota" in low or "resource_exhausted" in low:
+                    key_pool.mark_cooldown(key, model, 7200.0)
+                log.warning("Form map %s key #%d failed: %s", model, idx, msg[:120])
+                continue
+    if last_err:
+        raise last_err
+    return []
+
+
+def fill_active_form(mode: str = "fill") -> dict[str, Any]:
+    """Inspect or fill the active browser tab's form via the Zen/Firefox extension."""
+    start_bridge_server()
+    if not is_extension_connected():
+        return {
+            "ok": False,
+            "error": (
+                "Zen/Firefox extension isn't connected yet. Open "
+                "about:debugging#/runtime/this-firefox -> Load Temporary Add-on -> "
+                "select extension/manifest.json inside the AAKI folder."
+            ),
+        }
+
+    extracted = _send_command("extract")
+    if not extracted.get("ok"):
+        return extracted
+    fields = extracted.get("fields") or []
+    if not fields:
+        return {"ok": False, "error": "No fillable form fields found on the active tab."}
+
+    if (mode or "fill").strip().lower() == "inspect":
+        return {
+            "ok": True,
+            "title": extracted.get("title", ""),
+            "field_count": len(fields),
+            "fields": [f.get("label") or f.get("name") or f.get("type") for f in fields[:30]],
+        }
+
+    prof = flat_profile()
+    if not prof:
+        return {
+            "ok": False,
+            "error": "Your profile.json is empty. Tell me your details (e.g. name, email, phone) or edit profile.json first.",
+        }
+
+    try:
+        assignments = _map_fields_with_gemini(fields, prof)
+    except Exception as exc:
+        return {"ok": False, "error": f"Failed to map form fields: {exc}"}
+
+    if not assignments:
+        return {
+            "ok": True,
+            "filled_count": 0,
+            "skipped_count": len(fields),
+            "skipped_labels": [f.get("label") or f.get("name") for f in fields[:12]],
+            "note": "No matching profile details found for this form.",
+        }
+
+    fill_res = _send_command("fill", payload=assignments)
+    if not fill_res.get("ok"):
+        return fill_res
+
+    filled_labels = fill_res.get("filled") or []
+    filled_set = {str(x).lower() for x in filled_labels}
+    skipped_labels = [
+        str(f.get("label") or f.get("name") or f.get("type"))
+        for f in fields
+        if str(f.get("label") or f.get("name") or f.get("type")).lower() not in filled_set
+    ]
+    return {
+        "ok": True,
+        "title": extracted.get("title", ""),
+        "filled_count": len(filled_labels),
+        "filled_labels": filled_labels[:20],
+        "skipped_count": len(skipped_labels),
+        "skipped_labels": skipped_labels[:12],
+        "note": "Filled matching fields only — never submitted. Ask the user to review before submitting.",
+    }

@@ -124,6 +124,10 @@ def main() -> int:
         duck_level=float(audio_cfg.get("duck_level", 0.22)),
     )
 
+    from aaki.form_bridge import start_bridge_server
+
+    start_bridge_server()
+
     engine = GeminiLiveEngine(
         on_state=on_state,
         on_level=on_level,
