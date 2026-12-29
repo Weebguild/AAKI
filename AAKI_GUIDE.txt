@@ -157,9 +157,13 @@
   - Profile & Forms: "Save my email as ... to my profile" / "Update my city to ..." /
                      "What's in my profile?" (stored in git-ignored profile.json;
                      blocks passwords/OTPs/cards/IDs).
-                     "Fill this form" / "What fields are on this form?" (uses
-                     extension/manifest.json loaded in Zen/Firefox -> local bridge
-                     on 127.0.0.1:47123 — never auto-submits).
+                     "Fill this form" / "Undo that form" / "What fields are on
+                     this form?" (uses extension/manifest.json loaded in
+                     Zen/Firefox -> local bridge on 127.0.0.1:47123; skips
+                     already-filled fields unless overwrite=true, supports
+                     select/radio/checkbox/combobox, never auto-submits).
+                     Toolbar popup shows live ON/OFF status + Fill / Undo buttons.
+                     Local sandbox test form: http://127.0.0.1:47123/test-form
   - Dictation/type:  Press Ctrl + Alt + Space OR say "Go into dictation mode" /
                      "Start transcribing" (dedicated gemini-2.5-flash —
                      separate quota from Gemini Live! Stops on ~1s silence or

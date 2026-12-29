@@ -21,6 +21,7 @@ from google import genai
 from google.genai import types
 
 from aaki import key_pool
+from aaki.config import ROOT_DIR
 from aaki.profile import flat_profile
 
 log = logging.getLogger("aaki.form_bridge")
@@ -61,13 +62,9 @@ class _BridgeHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True, "extension_connected": is_extension_connected()})
             return
         if self.path.startswith("/test-form"):
-            from pathlib import Path
-
-            p = Path(
-                r"C:\Users\Mono\.gemini\antigravity\brain\3007f627-b431-4650-b609-b140acdc38ac\scratch\test_form.html"
-            )
+            p = ROOT_DIR / "extension" / "test_form.html"
             if not p.exists():
-                self._send_json(404, {"ok": False, "error": "test_form.html not found"})
+                self._send_json(404, {"ok": False, "error": "extension/test_form.html not found"})
                 return
             html = p.read_bytes()
             self.send_response(200)
@@ -87,6 +84,17 @@ class _BridgeHandler(BaseHTTPRequestHandler):
         self._send_json(404, {"ok": False, "error": "Not found"})
 
     def do_POST(self) -> None:  # noqa: N802
+        if self.path.startswith("/trigger"):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                data = json.loads(body.decode("utf-8"))
+                mode = str(data.get("mode") or "fill")
+                overwrite = bool(data.get("overwrite", False))
+                self._send_json(200, fill_active_form(mode=mode, overwrite=overwrite))
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
         if not self.path.startswith("/result"):
             self._send_json(404, {"ok": False, "error": "Not found"})
             return
@@ -203,8 +211,8 @@ def _map_fields_with_gemini(
     return []
 
 
-def fill_active_form(mode: str = "fill") -> dict[str, Any]:
-    """Inspect or fill the active browser tab's form via the Zen/Firefox extension."""
+def fill_active_form(mode: str = "fill", overwrite: bool = False) -> dict[str, Any]:
+    """Inspect, fill, or undo the active browser tab's form via the Zen/Firefox extension."""
     start_bridge_server()
     if not is_extension_connected():
         # Give a briefly reconnecting extension up to 2.5s to poll in.
@@ -222,6 +230,12 @@ def fill_active_form(mode: str = "fill") -> dict[str, Any]:
             ),
         }
 
+    act = (mode or "fill").strip().lower()
+    if act == "undo":
+        res = _send_command("undo")
+        log.info("fill_active_form(undo): %s", res)
+        return res
+
     extracted = _send_command("extract")
     if not extracted.get("ok"):
         log.warning("fill_active_form(%s) extract failed: %s", mode, extracted.get("error"))
@@ -231,7 +245,7 @@ def fill_active_form(mode: str = "fill") -> dict[str, Any]:
     if not fields:
         return {"ok": False, "error": "No fillable form fields found on the active tab."}
 
-    if (mode or "fill").strip().lower() == "inspect":
+    if act == "inspect":
         return {
             "ok": True,
             "title": extracted.get("title", ""),
@@ -260,23 +274,28 @@ def fill_active_form(mode: str = "fill") -> dict[str, Any]:
             "note": "No matching profile details found for this form.",
         }
 
-    fill_res = _send_command("fill", payload=assignments)
+    fill_res = _send_command("fill", payload={"assignments": assignments, "overwrite": bool(overwrite)})
     if not fill_res.get("ok"):
         return fill_res
 
     filled_labels = fill_res.get("filled") or []
+    kept_existing = fill_res.get("kept_existing") or []
     filled_set = {str(x).lower() for x in filled_labels}
+    kept_set = {str(x).lower() for x in kept_existing}
     skipped_labels = [
         str(f.get("label") or f.get("name") or f.get("type"))
         for f in fields
         if str(f.get("label") or f.get("name") or f.get("type")).lower() not in filled_set
+        and str(f.get("label") or f.get("name") or f.get("type")).lower() not in kept_set
     ]
     return {
         "ok": True,
         "title": extracted.get("title", ""),
         "filled_count": len(filled_labels),
         "filled_labels": filled_labels[:20],
+        "kept_existing_count": len(kept_existing),
+        "kept_existing_labels": kept_existing[:12],
         "skipped_count": len(skipped_labels),
         "skipped_labels": skipped_labels[:12],
-        "note": "Filled matching fields only — never submitted. Ask the user to review before submitting.",
+        "note": "Filled matching empty fields only — never submitted. Say 'undo that form' to revert. Ask the user to review before submitting.",
     }

@@ -87,7 +87,7 @@ Procedural HiDPI shaders in pure NumPy—no videos, no image sequences, silky-sm
 | **Gmail (safe)** | *"Check my inbox"*, *"Search emails from..."*, *"Draft an email to..."* — **never sends automatically** |
 | **Phone Link** | *"Open my phone"*, *"Call Mom"* (confirms first), *"Text Sam running late"* (pre-fills only), *"Save Mom's number as..."* |
 | **Files & Dictation** | *"Open Downloads"*, *"Find resume in Downloads"*, *"Explain what I just copied"*, *"Type hi in the message box"* (Vision clicks the box, asks before sending if a Send button is visible), *"Clear / undo / delete last word"*, *"Go into dictation mode"* (~1s silence stop, cleans fillers, end with *"send it"* to press Enter, auto-returns to live after chime) |
-| **Profile & Forms** | *"Save my GitHub link to my profile"*, *"What's in my profile?"*, *"Fill this form"* / *"What fields are on this form?"* (Zen/Firefox WebExtension DOM bridge in `extension/` — never auto-submits) |
+| **Profile & Forms** | *"Save my GitHub link to my profile"*, *"What's in my profile?"*, *"Fill this form"* / *"Undo that form"* / *"What fields are on this form?"* (Zen/Firefox WebExtension in `extension/` with ON/OFF badge, popup buttons, combobox/radio/checkbox support, skips already-filled fields, never auto-submits) |
 | **Timers** | *"Set a 5-min timer"*, *"Add 2 min"*, *"Take off 30 s"*, *"Pause / resume / cancel"* — plays `timer_complete.mp3` at `0` |
 | **Reminders** | *"Every weekday at 9 AM stretch"*, *"Drink water every 2h, high priority"*, *"Snooze 15 min"*, *"What's due today?"*, *"Mark water done"*, *"Clear done"* |
 | **Memory & Notes** | *"Remember that..."*, *"Forget..."*, *"Note: ..."* (stored locally in `memory.json` & `notes.md`) |

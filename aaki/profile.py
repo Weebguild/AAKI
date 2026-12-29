@@ -8,10 +8,13 @@ numbers, and government IDs.
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from typing import Any
 
 from aaki.config import ROOT_DIR
+
+log = logging.getLogger("aaki.profile")
 
 PROFILE_PATH = ROOT_DIR / "profile.json"
 EXAMPLE_PATH = ROOT_DIR / "profile.example.json"
@@ -79,7 +82,8 @@ def load_profile() -> dict[str, Any]:
         try:
             raw = json.loads(PROFILE_PATH.read_text(encoding="utf-8"))
             return raw if isinstance(raw, dict) else _default_profile()
-        except Exception:
+        except Exception as exc:
+            log.warning("Invalid JSON in profile.json (%s); falling back to empty template.", exc)
             return _default_profile()
 
 

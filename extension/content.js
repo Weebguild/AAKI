@@ -1,6 +1,7 @@
 (() => {
   if (window.__aakiFormBridgeLoaded) return;
   window.__aakiFormBridgeLoaded = true;
+  window.__aakiLastFill = [];
 
   const BLOCKED_INPUT_TYPES = new Set([
     "password", "hidden", "file", "submit", "button", "reset", "image"
@@ -40,8 +41,7 @@
       return wrapLabel.innerText.trim().slice(0, 140);
     }
 
-    // Google Forms & modern card-based forms
-    const listItem = el.closest('[role="listitem"], .form-group, .field, fieldset');
+    const listItem = el.closest('[role="listitem"], .form-group, .field, fieldset, .row');
     if (listItem) {
       const heading = listItem.querySelector('[role="heading"], legend, label, .freebirdFormviewerComponentsQuestionBaseTitle');
       if (heading && heading.innerText.trim()) return heading.innerText.trim().slice(0, 140);
@@ -64,17 +64,31 @@
     return BLOCKED_LABEL.test(combined);
   }
 
+  function getCurrentValue(el, tag) {
+    if (tag === "select") return el.options[el.selectedIndex]?.text || "";
+    if (el.isContentEditable) return (el.innerText || "").trim();
+    return (el.value || "").trim();
+  }
+
   function extractFields() {
     const nodes = document.querySelectorAll(
-      'input, textarea, select, [contenteditable="true"]'
+      'input, textarea, select, [contenteditable="true"], [role="combobox"]'
     );
+    const seen = new Set();
     const fields = [];
     let idx = 0;
 
     for (const el of nodes) {
-      if (el.disabled || el.readOnly) continue;
+      if (seen.has(el) || el.disabled || el.readOnly) continue;
+      seen.add(el);
+
       const tag = el.tagName.toLowerCase();
-      const type = tag === "input" ? (el.getAttribute("type") || "text").toLowerCase() : tag;
+      const role = (el.getAttribute("role") || "").toLowerCase();
+      const type = role === "combobox"
+        ? "combobox"
+        : tag === "input"
+          ? (el.getAttribute("type") || "text").toLowerCase()
+          : tag;
       if (tag === "input" && BLOCKED_INPUT_TYPES.has(type)) continue;
 
       const label = resolveLabel(el);
@@ -90,7 +104,7 @@
         placeholder: (el.getAttribute("placeholder") || "").trim(),
         name: (el.getAttribute("name") || "").trim(),
         required: !!(el.required || el.getAttribute("aria-required") === "true"),
-        current_value: tag === "select" ? (el.options[el.selectedIndex]?.text || "") : (el.value || el.innerText || "").trim(),
+        current_value: getCurrentValue(el, tag),
         visible: isVisible(el),
       };
 
@@ -112,9 +126,48 @@
     return { url: location.href, title: document.title, fields };
   }
 
-  function setNativeValue(el, value) {
+  function flashOutline(el, color) {
+    const prev = el.style.outline;
+    const prevOffset = el.style.outlineOffset;
+    el.style.outline = `2px solid ${color}`;
+    el.style.outlineOffset = "2px";
+    setTimeout(() => {
+      el.style.outline = prev;
+      el.style.outlineOffset = prevOffset;
+    }, 2400);
+  }
+
+  async function selectComboboxOption(el, value) {
+    const want = String(value).trim().toLowerCase();
+    if (!want) return false;
+    el.focus();
+    el.click();
+    await new Promise((r) => setTimeout(r, 120));
+
+    const opts = Array.from(document.querySelectorAll('[role="option"], [id*="-option-"]'));
+    const match =
+      opts.find((o) => (o.innerText || "").trim().toLowerCase() === want) ||
+      opts.find((o) => (o.innerText || "").trim().toLowerCase().includes(want));
+
+    if (match) {
+      match.click();
+      return true;
+    }
+    el.blur();
+    return false;
+  }
+
+  async function setNativeValue(el, value, overwrite = false) {
     const tag = el.tagName.toLowerCase();
+    const role = (el.getAttribute("role") || "").toLowerCase();
+
+    if (role === "combobox") {
+      return await selectComboboxOption(el, value);
+    }
+
     if (el.isContentEditable) {
+      const prev = (el.innerText || "").trim();
+      if (prev && !overwrite) return "skipped_non_empty";
       el.focus();
       el.textContent = value;
       el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -122,6 +175,7 @@
       el.blur();
       return true;
     }
+
     if (tag === "select") {
       const target = String(value).trim().toLowerCase();
       const opt = Array.from(el.options).find(
@@ -137,6 +191,7 @@
       el.blur();
       return true;
     }
+
     if (tag === "input") {
       const itype = (el.getAttribute("type") || "text").toLowerCase();
       if (itype === "radio" || itype === "checkbox") {
@@ -153,6 +208,10 @@
         return true;
       }
     }
+
+    const prev = (el.value || "").trim();
+    if (prev && !overwrite) return "skipped_non_empty";
+
     const proto = tag === "textarea" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
     el.focus();
@@ -167,20 +226,11 @@
     return true;
   }
 
-  function flashHighlight(el) {
-    const prev = el.style.outline;
-    const prevOffset = el.style.outlineOffset;
-    el.style.outline = "2px solid #38bdf8";
-    el.style.outlineOffset = "2px";
-    setTimeout(() => {
-      el.style.outline = prev;
-      el.style.outlineOffset = prevOffset;
-    }, 2400);
-  }
-
-  function fillFields(assignments) {
+  async function fillFields(assignments, overwrite = false) {
     const filled = [];
     const skipped = [];
+    const keptExisting = [];
+    const snapshot = [];
 
     for (const entry of assignments || []) {
       const el = document.querySelector(`[data-aaki-idx="${entry.idx}"]`);
@@ -193,16 +243,63 @@
         skipped.push(label);
         continue;
       }
-      const ok = setNativeValue(el, String(entry.value ?? ""));
-      if (ok) {
-        flashHighlight(el);
+
+      const tag = el.tagName.toLowerCase();
+      const itype = (el.getAttribute("type") || "").toLowerCase();
+      const prior = {
+        el,
+        tag,
+        itype,
+        isContentEditable: !!el.isContentEditable,
+        value: el.value,
+        checked: !!el.checked,
+        text: el.textContent,
+      };
+
+      const res = await setNativeValue(el, String(entry.value ?? ""), overwrite);
+      if (res === "skipped_non_empty") {
+        keptExisting.push(label);
+      } else if (res === true) {
+        snapshot.push(prior);
+        flashOutline(el, "#38bdf8");
         filled.push(label);
       } else {
         skipped.push(label);
       }
     }
 
-    return { ok: true, filled, skipped };
+    if (snapshot.length) {
+      window.__aakiLastFill = snapshot;
+    }
+    return { ok: true, filled, skipped, kept_existing: keptExisting };
+  }
+
+  function undoFill() {
+    const snap = window.__aakiLastFill || [];
+    if (!snap.length) {
+      return { ok: false, error: "Nothing to undo on this tab.", restored_count: 0 };
+    }
+    let restored = 0;
+    for (const item of snap) {
+      const el = item.el;
+      if (!el || !el.isConnected) continue;
+      if (item.isContentEditable) {
+        el.textContent = item.text ?? "";
+      } else if (item.tag === "input" && (item.itype === "radio" || item.itype === "checkbox")) {
+        el.checked = !!item.checked;
+      } else {
+        const proto = item.tag === "textarea" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+        if (setter) setter.call(el, item.value ?? "");
+        else el.value = item.value ?? "";
+      }
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      flashOutline(el, "#fbbf24");
+      restored += 1;
+    }
+    window.__aakiLastFill = [];
+    return { ok: true, restored_count: restored };
   }
 
   const runtime = typeof browser !== "undefined" ? browser.runtime : chrome.runtime;
@@ -213,7 +310,11 @@
       return true;
     }
     if (msg.type === "fill_fields") {
-      sendResponse(fillFields(msg.assignments));
+      fillFields(msg.assignments, !!msg.overwrite).then(sendResponse);
+      return true;
+    }
+    if (msg.type === "undo_fill") {
+      sendResponse(undoFill());
       return true;
     }
   });

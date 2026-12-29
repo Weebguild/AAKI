@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AAKI Form Fill Test Page</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0f17;
+      --card: #121826;
+      --border: #243044;
+      --accent: #38bdf8;
+      --text: #e6edf7;
+      --muted: #8ea0b8;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+    body {
+      margin: 0;
+      padding: 40px 16px;
+      background: radial-gradient(circle at top, #132038, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .card {
+      max-width: 720px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.45);
+    }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    p.sub { margin: 0 0 24px; color: var(--muted); font-size: 14px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .full { grid-column: 1 / -1; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    input, select, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      background: #0d1320;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 14px;
+      outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+    textarea { min-height: 82px; resize: vertical; }
+    .danger { border-style: dashed; border-color: #7f1d1d; }
+    .actions { display: flex; gap: 12px; align-items: center; margin-top: 22px; }
+    button {
+      padding: 11px 20px;
+      border: 0;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.primary { background: var(--accent); color: #05111c; }
+    button.ghost { background: #1c2536; color: var(--text); }
+    #status { margin-top: 16px; font-size: 13px; color: #7dd3fc; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>AAKI Form Fill Sandbox</h1>
+    <p class="sub">Safe dummy form — nothing leaves your laptop. Try saying <b>"Aaki, fill this form"</b>.</p>
+
+    <form id="demoForm">
+      <div class="grid">
+        <div>
+          <label for="first_name">First Name</label>
+          <input id="first_name" name="first_name" type="text" placeholder="Jane" />
+        </div>
+        <div>
+          <label for="last_name">Last Name</label>
+          <input id="last_name" name="last_name" type="text" placeholder="Doe" />
+        </div>
+        <div>
+          <label for="email">Email Address</label>
+          <input id="email" name="email" type="email" placeholder="you@example.com" />
+        </div>
+        <div>
+          <label for="phone">Phone Number</label>
+          <input id="phone" name="phone" type="tel" placeholder="+91..." />
+        </div>
+        <div>
+          <label for="dob">Date of Birth</label>
+          <input id="dob" name="dob" type="text" placeholder="YYYY-MM-DD" />
+        </div>
+        <div>
+          <label for="gender">Gender</label>
+          <select id="gender" name="gender">
+            <option value="">Select…</option>
+            <option value="Male">Male</option>
+            <option value="Female">Female</option>
+            <option value="Non-binary">Non-binary</option>
+            <option value="Prefer not to say">Prefer not to say</option>
+          </select>
+        </div>
+        <div class="full">
+          <label for="street">Street Address</label>
+          <input id="street" name="address_line1" type="text" placeholder="Street / Locality" />
+        </div>
+        <div>
+          <label for="city">City</label>
+          <input id="city" name="city" type="text" />
+        </div>
+        <div>
+          <label for="state">State</label>
+          <input id="state" name="state" type="text" />
+        </div>
+        <div>
+          <label for="zip">Postal / PIN Code</label>
+          <input id="zip" name="postal_code" type="text" />
+        </div>
+        <div>
+          <label for="country">Country</label>
+          <input id="country" name="country" type="text" />
+        </div>
+        <div class="full">
+          <label for="college">College / University</label>
+          <input id="college" name="institution" type="text" />
+        </div>
+        <div>
+          <label for="degree">Degree</label>
+          <input id="degree" name="degree" type="text" />
+        </div>
+        <div>
+          <label for="major">Major / Branch</label>
+          <input id="major" name="major" type="text" />
+        </div>
+        <div>
+          <label for="grad">Graduation Year</label>
+          <input id="grad" name="graduation_year" type="text" />
+        </div>
+        <div>
+          <label for="github">GitHub Profile URL</label>
+          <input id="github" name="github" type="url" placeholder="https://github.com/..." />
+        </div>
+        <div class="full">
+          <label for="linkedin">LinkedIn Profile URL</label>
+          <input id="linkedin" name="linkedin" type="url" placeholder="https://linkedin.com/in/..." />
+        </div>
+        <div class="full">
+          <label for="skills">Technical Skills</label>
+          <textarea id="skills" name="skills" placeholder="List your skills"></textarea>
+        </div>
+        <div class="full">
+          <label for="why">Why do you want to join? (Unknown — should be SKIPPED)</label>
+          <textarea id="why" name="motivation" placeholder="AAKI should skip this"></textarea>
+        </div>
+        <div class="full">
+          <label for="pw">Password (Sensitive — should NEVER be touched)</label>
+          <input id="pw" name="password" type="password" class="danger" placeholder="Must stay empty" />
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="primary">Submit Application</button>
+        <button type="reset" class="ghost">Reset Form</button>
+      </div>
+      <div id="status"></div>
+    </form>
+  </div>
+
+  <script>
+    document.getElementById("demoForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      document.getElementById("status").textContent =
+        "Submit button was clicked (AAKI should never auto-click this!).";
+    });
+    document.getElementById("demoForm").addEventListener("reset", () => {
+      document.getElementById("status").textContent = "";
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+    body {
+      width: 240px;
+      margin: 0;
+      padding: 14px;
+      background: #0d1320;
+      color: #e6edf7;
+    }
+    .row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: #64748b; flex-shrink: 0;
+    }
+    .dot.on { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+    .title { font-size: 13px; font-weight: 600; }
+    .sub { font-size: 11px; color: #8ea0b8; margin-top: 2px; }
+    button {
+      width: 100%;
+      padding: 8px 10px;
+      margin-top: 6px;
+      border: 0;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #fillBtn { background: #38bdf8; color: #05111c; }
+    #undoBtn { background: #1e293b; color: #e6edf7; }
+    #msg { margin-top: 10px; font-size: 11px; color: #7dd3fc; min-height: 15px; }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <div id="dot" class="dot"></div>
+    <div>
+      <div class="title">AAKI Form Bridge</div>
+      <div id="status" class="sub">Checking…</div>
+    </div>
+  </div>
+  <button id="fillBtn">Fill This Form</button>
+  <button id="undoBtn">Undo Last Fill</button>
+  <div id="msg"></div>
+  <script src="popup.js"></script>
+</body>
+</html>
