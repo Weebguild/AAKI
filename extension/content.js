@@ -94,6 +94,11 @@
         visible: isVisible(el),
       };
 
+      if (type === "radio" || type === "checkbox") {
+        item.option_value = (el.getAttribute("value") || "").trim();
+        item.checked = !!el.checked;
+      }
+
       if (tag === "select") {
         item.options = Array.from(el.options)
           .slice(0, 40)
@@ -131,6 +136,22 @@
       el.dispatchEvent(new Event("change", { bubbles: true }));
       el.blur();
       return true;
+    }
+    if (tag === "input") {
+      const itype = (el.getAttribute("type") || "text").toLowerCase();
+      if (itype === "radio" || itype === "checkbox") {
+        const want = String(value).trim().toLowerCase();
+        const shouldCheck = !["false", "0", "no", "off", ""].includes(want);
+        if (Boolean(el.checked) !== shouldCheck) {
+          el.click();
+          if (Boolean(el.checked) !== shouldCheck) {
+            el.checked = shouldCheck;
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        }
+        return true;
+      }
     }
     const proto = tag === "textarea" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;

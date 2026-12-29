@@ -60,6 +60,22 @@ class _BridgeHandler(BaseHTTPRequestHandler):
         if self.path.startswith("/health"):
             self._send_json(200, {"ok": True, "extension_connected": is_extension_connected()})
             return
+        if self.path.startswith("/test-form"):
+            from pathlib import Path
+
+            p = Path(
+                r"C:\Users\Mono\.gemini\antigravity\brain\3007f627-b431-4650-b609-b140acdc38ac\scratch\test_form.html"
+            )
+            if not p.exists():
+                self._send_json(404, {"ok": False, "error": "test_form.html not found"})
+                return
+            html = p.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(html)))
+            self.end_headers()
+            self.wfile.write(html)
+            return
         if self.path.startswith("/poll"):
             _last_poll_at = time.monotonic()
             try:
@@ -139,6 +155,7 @@ def _map_fields_with_gemini(
         "Rules:\n"
         "- Only include a field when the profile genuinely contains the answer.\n"
         "- For <select> fields with options, pick the exact matching option text.\n"
+        "- For radio/checkbox inputs (e.g. Male/Female/Other), set value to 'true' for the matching option and omit non-matching options.\n"
         "- Never invent missing info; omit unknown fields.\n"
         "- Never fill passwords, OTPs, card numbers, or government IDs.\n\n"
         f"Profile:\n{json.dumps(profile, ensure_ascii=False)}\n\n"
