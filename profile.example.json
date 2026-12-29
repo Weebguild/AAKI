@@ -1,0 +1,37 @@
+{
+  "full_name": "",
+  "first_name": "",
+  "last_name": "",
+  "email": "",
+  "phone": "",
+  "dob": "",
+  "gender": "",
+  "address": {
+    "line1": "",
+    "line2": "",
+    "city": "",
+    "state": "",
+    "postal_code": "",
+    "country": "India"
+  },
+  "education": {
+    "institution": "",
+    "degree": "",
+    "major": "",
+    "graduation_year": ""
+  },
+  "work": {
+    "company": "",
+    "role": "",
+    "experience_years": ""
+  },
+  "links": {
+    "github": "",
+    "linkedin": "",
+    "portfolio": ""
+  },
+  "bio": "",
+  "skills": "",
+  "resume_path": "",
+  "custom": {}
+}
