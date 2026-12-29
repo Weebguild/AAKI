@@ -35,6 +35,19 @@ def _rms_norm(pcm_int16: bytes) -> float:
     return min(1.0, rms * 6.5)
 
 
+def _mic_visual_level(pcm_int16: bytes) -> float:
+    """Boosted soft-compressed level for responsive orb visuals on quiet laptop mics."""
+    if not pcm_int16:
+        return 0.0
+    arr = np.frombuffer(pcm_int16, dtype=np.int16).astype(np.float32)
+    if arr.size == 0:
+        return 0.0
+    rms = float(np.sqrt(np.mean(arr * arr))) / 32768.0
+    # Subtract subtle noise floor so fans stay calm, then boost + sqrt-compress speech
+    gated = max(0.0, rms - 0.0055)
+    return min(1.0, (gated * 14.0) ** 0.58)
+
+
 class GeminiLiveEngine:
     """Manages an on-demand Gemini Live WebSocket session in a background asyncio thread."""
 
@@ -380,8 +393,8 @@ class GeminiLiveEngine:
                     return
             else:
                 self._barge_hits = 0
-                self._on_level(level)
-                # Sustained-voice check: ignore ambient noise, fan hum, keyboard clicks & speaker playback
+                self._on_level(_mic_visual_level(pcm))
+                # Sustained-voice check uses raw `level` (not visual boost) so idle timeout stays exact
                 # so real silence reliably triggers the idle timeout and saves API quota!
                 arr_i16 = indata[:, 0].astype(np.float32)
                 peak = float(np.max(np.abs(arr_i16))) / 32768.0 if arr_i16.size else 0.0

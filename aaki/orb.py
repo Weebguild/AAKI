@@ -455,8 +455,11 @@ class OrbWidget(QWidget):
         fx_active = bool(self._fx_action) and (now - self._fx_start) < self._fx_dur
         if self._fx_action and not fx_active:
             self._fx_action = ""
-        fast_mode = self._vis_dir in (1, -1) or fx_active or (
-            previewing and self._preview_state in ("appear", "disappear", "dissolve")
+        fast_mode = (
+            self._vis_dir in (1, -1)
+            or fx_active
+            or (self._state == "listening" and self._smooth_level > 0.14)
+            or (previewing and self._preview_state in ("appear", "disappear", "dissolve"))
         )
         target_ms = 16 if fast_mode else 33
         if self._anim.isActive() and self._anim.interval() != target_ms:
@@ -481,7 +484,11 @@ class OrbWidget(QWidget):
                 target_level,
                 0.35 + 0.32 * (0.5 + 0.5 * math.sin(self._t_wall * 7.2)) * (0.6 + 0.4 * math.sin(self._t_wall * 2.1)),
             )
-        rate = 0.55 if target_level > self._smooth_level else 0.18
+        is_listen = active_state == "listening"
+        if target_level > self._smooth_level:
+            rate = 0.82 if is_listen else 0.55
+        else:
+            rate = 0.26 if is_listen else 0.18
         self._smooth_level += (target_level - self._smooth_level) * rate
 
         flow = self._params.speed + 0.075 * self._smooth_level * (1.0 - self._params.muted_mix)

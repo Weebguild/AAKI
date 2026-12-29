@@ -45,8 +45,8 @@ STATE_PRESETS: dict[str, OrbParams] = {
         saturation=0.92, hue_shift=0.22, cool_mix=0.45, spec_boost=1.18, color_gain=0.92,
     ),
     "listening": OrbParams(
-        speed=0.052, scale=1.04, wobble=1.10, relief=1.12,
-        saturation=1.08, hue_shift=0.32, cool_mix=0.58, spec_boost=1.22, color_gain=0.96,
+        speed=0.072, scale=1.05, wobble=1.38, relief=1.28,
+        saturation=1.12, hue_shift=0.32, cool_mix=0.58, spec_boost=1.26, color_gain=1.02,
     ),
     "thinking": OrbParams(
         speed=0.092, scale=1.00, wobble=0.72, relief=1.24,
