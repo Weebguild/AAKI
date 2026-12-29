@@ -307,21 +307,34 @@ def fill_active_form(mode: str = "fill", overwrite: bool = False) -> dict[str, A
             "note": "No matching profile details found for this form.",
         }
 
-    # Expand any __RESUME__ marker into the actual file bytes for DataTransfer upload.
+    # Expand any __RESUME__ marker (or any file-type assignment) into real bytes for DataTransfer upload.
+    file_field_idxs = {int(f["idx"]) for f in fields if str(f.get("type") or "").lower() == "file" and f.get("idx") is not None}
     resume_payload: dict[str, str] | None = None
     hydrated: list[dict[str, Any]] = []
     for entry in assignments:
-        if str(entry.get("value") or "").strip() == "__RESUME__":
+        idx_val = int(entry.get("idx", -1))
+        val_str = str(entry.get("value") or "").strip()
+        if val_str == "__RESUME__" or idx_val in file_field_idxs:
             if resume_payload is None:
                 resume_payload = _resolve_resume_file(prof.get("resume_path", ""))
             if not resume_payload:
+                log.warning("Could not resolve resume_path for file field idx=%s", idx_val)
                 continue
+            log.info("Attaching resume '%s' (%d b64 chars) to field idx=%s", resume_payload["file_name"], len(resume_payload["file_b64"]), idx_val)
             hydrated.append({**entry, "file": resume_payload})
         else:
             hydrated.append(entry)
     assignments = hydrated
 
     fill_res = _send_command("fill", payload={"assignments": assignments, "overwrite": bool(overwrite)})
+    log.info(
+        "fill_active_form(%s) result: filled=%d kept=%d skipped=%d errors=%s",
+        mode,
+        len(fill_res.get("filled") or []),
+        len(fill_res.get("kept_existing") or []),
+        len(fill_res.get("skipped") or []),
+        fill_res.get("errors") or [],
+    )
     if not fill_res.get("ok"):
         return fill_res
 

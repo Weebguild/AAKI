@@ -232,23 +232,41 @@
   }
 
   function attachBase64File(el, fileSpec, overwrite = false) {
-    if (!fileSpec || !fileSpec.file_b64 || !fileSpec.file_name) return false;
+    if (!fileSpec || !fileSpec.file_b64 || !fileSpec.file_name) {
+      return { ok: false, error: "missing file payload" };
+    }
     if (el.files && el.files.length > 0 && !overwrite) return "skipped_non_empty";
     try {
       const bin = atob(fileSpec.file_b64);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-      const file = new File([bytes], fileSpec.file_name, {
-        type: fileSpec.mime_type || "application/pdf",
-      });
+      const mime = fileSpec.mime_type || "application/pdf";
+      const file = new File([bytes], fileSpec.file_name, { type: mime });
       const dt = new DataTransfer();
       dt.items.add(file);
       el.files = dt.files;
+      if (!el.files || el.files.length === 0) {
+        // Firefox WebExtension Xray fallback: construct DataTransfer in page context if available
+        if (typeof window.wrappedJSObject !== "undefined" && typeof cloneInto === "function") {
+          const pageBytes = cloneInto(bytes, window.wrappedJSObject);
+          const pageFile = new window.wrappedJSObject.File(
+            cloneInto([pageBytes], window.wrappedJSObject),
+            fileSpec.file_name,
+            cloneInto({ type: mime }, window.wrappedJSObject)
+          );
+          const pageDt = new window.wrappedJSObject.DataTransfer();
+          pageDt.items.add(pageFile);
+          el.wrappedJSObject.files = pageDt.files;
+        }
+      }
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
+      if (!el.files || el.files.length === 0) {
+        return { ok: false, error: "browser rejected synthetic FileList" };
+      }
       return true;
-    } catch (_err) {
-      return false;
+    } catch (err) {
+      return { ok: false, error: String(err?.message || err) };
     }
   }
 
@@ -256,6 +274,7 @@
     const filled = [];
     const skipped = [];
     const keptExisting = [];
+    const errors = [];
     const snapshot = [];
 
     for (const entry of assignments || []) {
@@ -293,6 +312,9 @@
         flashOutline(el, "#38bdf8");
         filled.push(label);
       } else {
+        if (res && typeof res === "object" && res.error) {
+          errors.push(`${label}: ${res.error}`);
+        }
         skipped.push(label);
       }
     }
@@ -300,7 +322,7 @@
     if (snapshot.length) {
       window.__aakiLastFill = snapshot;
     }
-    return { ok: true, filled, skipped, kept_existing: keptExisting };
+    return { ok: true, filled, skipped, kept_existing: keptExisting, errors };
   }
 
   function undoFill() {
