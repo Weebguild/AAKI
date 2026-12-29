@@ -77,7 +77,6 @@ class OrbWidget(QWidget):
         self._base_size = int(orb_cfg.get("size", 88))
         self._canvas = self._base_size + 44
         self._idle_opacity = float(orb_cfg.get("idle_opacity", 1.0))
-        self._active_opacity = float(orb_cfg.get("active_opacity", 1.0))
         self._auto_hide = bool(orb_cfg.get("auto_hide", True))
         self._auto_hide_s = float(orb_cfg.get("auto_hide_s", 4.0))
         self._pinned = not self._auto_hide
@@ -121,7 +120,6 @@ class OrbWidget(QWidget):
         self._tooltip = f"AAKI — Click or {toggle_hk}"
         self._level = 0.0
         self._smooth_level = 0.0
-        self._phase = 0.0
         self._drag_offset: QPoint | None = None
         self._press_pos: QPoint | None = None
         self._dragged = False

@@ -32,6 +32,7 @@ from aaki.config import (
     save_memory,
 )
 from aaki import gmail_tool
+from aaki.dictation import _paste_preserving_clipboard
 from aaki.reminders import ReminderManager
 
 # Common Windows app aliases -> launch target
@@ -331,7 +332,7 @@ class ToolExecutor:
         self.get_key_status = get_key_status
 
     def declarations(self) -> list[dict[str, Any]]:
-        """Compact 35-tool schema tuned for low per-session token overhead."""
+        """Compact 36-tool schema tuned for low per-session token overhead."""
         return [
             {"name": "open_app", "description": "Open Windows app or settings page (chrome/vscode/spotify/bluetooth/wifi/night light/dnd/battery/display/sound/power).", "parameters": {"type": "OBJECT", "properties": {"app_name": {"type": "STRING"}}, "required": ["app_name"]}},
             {"name": "close_app", "description": "Close app by name.", "parameters": {"type": "OBJECT", "properties": {"app_name": {"type": "STRING"}}, "required": ["app_name"]}},
@@ -1056,48 +1057,18 @@ class ToolExecutor:
         press_enter: bool = False,
         restore_clipboard: bool = True,
     ) -> dict[str, Any]:
-        user32 = ctypes.windll.user32
-        vk_ctrl, vk_a, vk_v, vk_enter = 0x11, 0x41, 0x56, 0x0D
-        if not text and press_enter:
-            user32.keybd_event(vk_enter, 0, 0, 0)
-            user32.keybd_event(vk_enter, 0, _KEYEVENTF_KEYUP, 0)
-            return {"ok": True, "pressed_enter": True, "typed_chars": 0}
-        old_clip: str | None = None
-        if restore_clipboard:
-            try:
-                old_clip = pyperclip.paste()
-            except Exception:
-                old_clip = None
-        pyperclip.copy(text)
-        time.sleep(0.06)
-        user32 = ctypes.windll.user32
-        vk_ctrl, vk_a, vk_v, vk_enter = 0x11, 0x41, 0x56, 0x0D
-        if replace_all:
-            user32.keybd_event(vk_ctrl, 0, 0, 0)
-            user32.keybd_event(vk_a, 0, 0, 0)
-            user32.keybd_event(vk_a, 0, _KEYEVENTF_KEYUP, 0)
-            user32.keybd_event(vk_ctrl, 0, _KEYEVENTF_KEYUP, 0)
-            time.sleep(0.04)
-        user32.keybd_event(vk_ctrl, 0, 0, 0)
-        user32.keybd_event(vk_v, 0, 0, 0)
-        user32.keybd_event(vk_v, 0, _KEYEVENTF_KEYUP, 0)
-        user32.keybd_event(vk_ctrl, 0, _KEYEVENTF_KEYUP, 0)
-        if press_enter:
-            time.sleep(0.06)
-            user32.keybd_event(vk_enter, 0, 0, 0)
-            user32.keybd_event(vk_enter, 0, _KEYEVENTF_KEYUP, 0)
-        if restore_clipboard and old_clip is not None:
-            time.sleep(0.14)
-            try:
-                pyperclip.copy(old_clip)
-            except Exception:
-                pass
+        restored = _paste_preserving_clipboard(
+            text,
+            replace_all=replace_all,
+            press_enter=press_enter,
+            restore_clipboard=restore_clipboard,
+        )
         return {
             "ok": True,
             "typed_chars": len(text),
             "replaced": bool(replace_all),
             "pressed_enter": bool(press_enter),
-            "clipboard_restored": bool(restore_clipboard and old_clip is not None),
+            "clipboard_restored": restored,
         }
 
     def _tool_search_youtube(self, query: str) -> dict[str, Any]:

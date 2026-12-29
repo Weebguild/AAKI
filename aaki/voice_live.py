@@ -135,6 +135,9 @@ class GeminiLiveEngine:
     def muted(self) -> bool:
         return self._muted
 
+    def is_playing_audio(self) -> bool:
+        return self._speaking or not self._out_q.empty() or time.monotonic() < self._speak_end_at
+
     def get_key_status(self) -> dict[str, Any]:
         return key_pool.key_status(self._live_model(), active_index=self._last_key_index)
 

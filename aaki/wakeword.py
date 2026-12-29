@@ -14,7 +14,6 @@ import sys
 import threading
 import time
 import urllib.request
-import uuid
 import zipfile
 from ctypes import POINTER, byref, c_float, c_void_p, cast, wintypes
 from pathlib import Path
@@ -23,6 +22,7 @@ from typing import Callable
 import numpy as np
 import sounddevice as sd
 
+from aaki.audio_duck import _CLSID_MMDeviceEnumerator, _GUID, _IID_IMMDeviceEnumerator, _g, _release
 from aaki.config import ROOT_DIR
 
 log = logging.getLogger("aaki.wake")
@@ -54,23 +54,7 @@ def _ensure_model() -> Path | None:
     return None
 
 
-class _GUID(ctypes.Structure):
-    _fields_ = [
-        ("Data1", wintypes.DWORD),
-        ("Data2", wintypes.WORD),
-        ("Data3", wintypes.WORD),
-        ("Data4", ctypes.c_ubyte * 8),
-    ]
-
-
-def _guid(text: str) -> _GUID:
-    u = uuid.UUID(text)
-    return _GUID(u.time_low, u.time_mid, u.time_hi_version, (ctypes.c_ubyte * 8)(*u.bytes[8:]))
-
-
-_CLSID_MMDeviceEnumerator = _guid("BCDE0395-E52F-467C-8E3D-C4579291692E")
-_IID_IMMDeviceEnumerator = _guid("A95664D2-9614-4F35-A746-DE8DB63617E6")
-_IID_IAudioMeterInformation = _guid("C02216F6-8C67-4B5B-9D00-D008E73E0064")
+_IID_IAudioMeterInformation = _g("C02216F6-8C67-4B5B-9D00-D008E73E0064")
 
 
 class _SpeakerPeakMeter:
@@ -82,19 +66,13 @@ class _SpeakerPeakMeter:
         self._next_refresh = 0.0
         self._com_ready = False
 
-    def _release(self) -> None:
-        if self._meter:
-            try:
-                vt = cast(self._meter, POINTER(POINTER(c_void_p))).contents
-                rel = ctypes.WINFUNCTYPE(ctypes.c_ulong, c_void_p)(vt[2])
-                rel(self._meter)
-            except Exception:
-                pass
-            self._meter = c_void_p()
+    def _release_meter(self) -> None:
+        _release(self._meter)
+        self._meter = c_void_p()
         self._get_peak = None
 
     def _refresh(self) -> None:
-        self._release()
+        self._release_meter()
         if sys.platform != "win32":
             return
         try:
@@ -131,7 +109,7 @@ class _SpeakerPeakMeter:
                 rel_e = ctypes.WINFUNCTYPE(ctypes.c_ulong, c_void_p)(cast(enum_ptr, POINTER(POINTER(c_void_p))).contents[2])
                 rel_e(enum_ptr)
         except Exception:
-            self._release()
+            self._release_meter()
 
     def peak(self) -> float:
         now = time.monotonic()
@@ -147,7 +125,7 @@ class _SpeakerPeakMeter:
         return float(val.value)
 
     def close(self) -> None:
-        self._release()
+        self._release_meter()
 
 
 _OFFLINE_COMMANDS: tuple[tuple[str, str], ...] = (

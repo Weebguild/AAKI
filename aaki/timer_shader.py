@@ -72,7 +72,6 @@ class TimerLensShader:
         outer_mask = outer_mask * outer_mask * (3.0 - 2.0 * outer_mask)
         self._outer_mask = (outer_mask * 255.0).astype(np.uint8)
         self._rn = rn
-        self._in_sphere = rn < 0.995
 
         # Precompute 2x-refracted lens UV tables for each spectral band:
         # 1. Primary magnified sphere surface (huge bold digit filling ~80% of sphere)

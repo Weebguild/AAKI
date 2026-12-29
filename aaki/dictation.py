@@ -75,15 +75,33 @@ def _split_send_command(text: str) -> tuple[str, bool]:
     return prefix, True
 
 
-def _paste_preserving_clipboard(text: str, press_enter: bool = False) -> None:
+def _paste_preserving_clipboard(
+    text: str,
+    replace_all: bool = False,
+    press_enter: bool = False,
+    restore_clipboard: bool = True,
+) -> bool:
+    """Paste text into the active text box via Ctrl+V while preserving the clipboard."""
+    user32 = ctypes.windll.user32
+    vk_a = 0x41
+    if not text and press_enter:
+        user32.keybd_event(_VK_RETURN, 0, 0, 0)
+        user32.keybd_event(_VK_RETURN, 0, _KEYEVENTF_KEYUP, 0)
+        return False
     old_clip: str | None = None
-    try:
-        old_clip = pyperclip.paste()
-    except Exception:
-        old_clip = None
+    if restore_clipboard:
+        try:
+            old_clip = pyperclip.paste()
+        except Exception:
+            old_clip = None
     pyperclip.copy(text)
     time.sleep(0.05)
-    user32 = ctypes.windll.user32
+    if replace_all:
+        user32.keybd_event(_VK_CONTROL, 0, 0, 0)
+        user32.keybd_event(vk_a, 0, 0, 0)
+        user32.keybd_event(vk_a, 0, _KEYEVENTF_KEYUP, 0)
+        user32.keybd_event(_VK_CONTROL, 0, _KEYEVENTF_KEYUP, 0)
+        time.sleep(0.04)
     user32.keybd_event(_VK_CONTROL, 0, 0, 0)
     user32.keybd_event(_VK_V, 0, 0, 0)
     user32.keybd_event(_VK_V, 0, _KEYEVENTF_KEYUP, 0)
@@ -92,12 +110,27 @@ def _paste_preserving_clipboard(text: str, press_enter: bool = False) -> None:
         time.sleep(0.06)
         user32.keybd_event(_VK_RETURN, 0, 0, 0)
         user32.keybd_event(_VK_RETURN, 0, _KEYEVENTF_KEYUP, 0)
-    if old_clip is not None:
+    if restore_clipboard and old_clip is not None:
         time.sleep(0.12)
         try:
             pyperclip.copy(old_clip)
         except Exception:
             pass
+    return bool(restore_clipboard and old_clip is not None)
+
+
+_LEADING_CUE_RE = re.compile(
+    r"^\s*(?:go\s+ahead|got\s+it|let'?s\s+go|sure|okay|ok|alright|ready|all\s+right)[.,!?\s—-]+",
+    re.IGNORECASE,
+)
+
+
+def _strip_leaked_cue(text: str, from_voice: bool) -> str:
+    """Strip AAKI's own short handoff cue if speaker reverb leaked into the start."""
+    if not from_voice:
+        return text
+    cleaned = _LEADING_CUE_RE.sub("", text, count=1).strip()
+    return cleaned if cleaned else text
 
 
 class DictationEngine:
@@ -281,6 +314,7 @@ class DictationEngine:
             self._active = False
             return
 
+        text = _strip_leaked_cue(text, from_voice=self._return_to_live)
         text, auto_send = _split_send_command(text)
         should_send = self._press_enter or auto_send
         _paste_preserving_clipboard(text, press_enter=should_send)

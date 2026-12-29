@@ -104,9 +104,14 @@ def main() -> int:
             orb_ref[0].action_triggered.emit(action)
 
     def on_start_dictation_from_voice(press_enter: bool = False) -> None:
-        # Brief cue delay so "Go ahead." finishes cleanly before handing mic to dictation
+        # Wait until AAKI's spoken cue ("Go ahead." / "Got it.") completely finishes
+        # playing + a 0.30s reverb tail so dictation never types AAKI's own words!
         def _switch() -> None:
-            time.sleep(0.65)
+            deadline = time.monotonic() + 2.8
+            time.sleep(0.35)
+            while engine.is_playing_audio() and time.monotonic() < deadline:
+                time.sleep(0.06)
+            time.sleep(0.30)
             dictation.start(return_to_live=True, press_enter=press_enter)
 
         import threading

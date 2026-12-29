@@ -42,8 +42,6 @@ def mark_cooldown(api_key: str, model: str, seconds: float = 7200.0) -> None:
         cds = _load_clean_cooldowns(state, now)
         cds[sk] = now + float(seconds)
         state["model_key_cooldowns"] = cds
-        # Clear legacy global cooldown map once migrated to per-model
-        state.pop("key_cooldowns", None)
         save_state(state)
 
 
