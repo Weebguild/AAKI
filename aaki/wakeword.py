@@ -284,7 +284,8 @@ class WakeWordListener:
             self._ignore_speaker_audio,
         )
         block = int(self._sample_rate * 0.1)  # 100 ms chunks = fewer wakeups = lower battery
-        base_rms_threshold = 280.0  # minimum int16 RMS gate in quiet rooms
+        base_rms_threshold = 240.0  # minimum int16 RMS gate in quiet rooms
+        max_rms_threshold = 480.0  # cap so noisy rooms never clip the 'ah-' of 'AAKI'
         noise_floor = 120.0  # slow ambient RMS estimate for adaptive noisy-room gating
         speaker_peak_threshold = 0.025  # Ignore wake word while speakers play media/speech
         speaker_hang_s = 0.65
@@ -331,16 +332,17 @@ class WakeWordListener:
                             peak = float(np.max(np.abs(arr)))
                             crest = peak / (rms + 1e-6)
                             # Slowly adapt ambient noise floor during non-speech windows
-                            if now > hang_until and rms < max(base_rms_threshold * 1.4, noise_floor * 1.8):
+                            if now > hang_until and rms < max(base_rms_threshold * 1.4, noise_floor * 1.6):
                                 noise_floor = (noise_floor * 0.96) + (rms * 0.04)
-                            noisy_room = noise_floor > 220.0
-                            rms_threshold = max(base_rms_threshold, noise_floor * 2.6)
-                            min_streak = 3 if noisy_room else 2
+                            noisy_room = noise_floor > 260.0
+                            # Clamp threshold so room noise never swallows the first syllable ('ah-') of 'AAKI'
+                            rms_threshold = min(max_rms_threshold, max(base_rms_threshold, noise_floor * 1.9))
+                            min_streak = 2  # keep 200 ms so the opening syllable isn't clipped
                             # Reject sharp keyboard key-click transients (high crest factor)
                             if rms >= rms_threshold and crest < 7.5:
                                 speech_streak += 1
-                                if speech_streak >= min_streak:  # 200-300 ms sustained voice before running Vosk
-                                    hang_until = now + 0.9
+                                if speech_streak >= min_streak:
+                                    hang_until = now + 1.1
                             else:
                                 speech_streak = 0
                             if now > hang_until:

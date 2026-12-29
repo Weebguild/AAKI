@@ -340,6 +340,7 @@ class GeminiLiveEngine:
         post_task_timeout_s = float(audio_cfg.get("post_task_timeout_s", 4))
         in_block = max(256, int(in_rate * chunk_ms / 1000))
         self._last_activity = time.monotonic()
+        self._noise_floor = 0.03
 
         system_instruction = build_system_instruction(cfg)
         declarations = self._tools.declarations()
@@ -394,16 +395,19 @@ class GeminiLiveEngine:
             else:
                 self._barge_hits = 0
                 self._on_level(_mic_visual_level(pcm))
-                # Sustained-voice check uses raw `level` (not visual boost) so idle timeout stays exact
-                # so real silence reliably triggers the idle timeout and saves API quota!
+                # Adaptive idle-speech gate: adapts above ambient room noise so fans/chatter
+                # never hold a Live session open, while real speech resets idle normally.
                 arr_i16 = indata[:, 0].astype(np.float32)
                 peak = float(np.max(np.abs(arr_i16))) / 32768.0 if arr_i16.size else 0.0
                 rms_f = float(np.sqrt(np.mean(arr_i16 * arr_i16))) / 32768.0 + 1e-6 if arr_i16.size else 1e-6
                 crest = peak / rms_f
-                is_speech_like = (not self._speaker_playing) and level >= 0.14 and crest < 8.0
+                if level < max(0.12, self._noise_floor * 1.8):
+                    self._noise_floor = (self._noise_floor * 0.985) + (level * 0.015)
+                speech_thresh = max(0.18, self._noise_floor * 2.5)
+                is_speech_like = (not self._speaker_playing) and level >= speech_thresh and crest < 7.5
                 if is_speech_like:
                     self._speech_hits += 1
-                    if self._speech_hits >= 4:  # >=160 ms sustained human speech
+                    if self._speech_hits >= 5:  # >=200 ms sustained human speech above noise floor
                         self._last_activity = now
                         self._post_task_done = False
                 else:
