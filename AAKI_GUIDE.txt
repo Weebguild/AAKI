@@ -149,7 +149,11 @@
   - Open folders:    "Open Downloads / Documents / Desktop / Pictures / AAKI"
   - Search files:    "Find files named resume in Downloads"
   - Clipboard read:  "Explain what I just copied" / "Rewrite my clipboard"
-  - Clipboard write: "Copy that to my clipboard" / "Paste that here"
+  - Clipboard write: "Copy that to my clipboard" / "Paste that here" /
+                     "Type hi in the message box" (Vision finds & clicks the box
+                     first; if a Send/Submit button is visible, AAKI asks before
+                     sending) / "Clear that box" / "Undo that" /
+                     "Delete the last word" / "Delete that and write..."
   - Dictation/type:  Press Ctrl + Alt + Space OR say "Go into dictation mode" /
                      "Start transcribing" (dedicated gemini-2.5-flash —
                      separate quota from Gemini Live! Stops on ~1s silence or

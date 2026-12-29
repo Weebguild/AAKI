@@ -152,7 +152,7 @@ def build_system_instruction(cfg: dict[str, Any]) -> str:
         f"- Auto-idle after {idle_s}s real silence; auto-hide {cfg.get('orb', {}).get('auto_hide_s', 4)}s later (0% UI CPU).\n"
         "- Say bye -> call go_to_sleep. Say disappear/hide/vanish/go away -> call orb_visibility(mode='hide') IMMEDIATELY with NO spoken reply (instant silent vanish).\n"
         "- Ghost mode (click-through): orb_visibility(mode='ghost') / 'solid'.\n"
-        "- Dictation: 'go into dictation mode' / 'start transcribing' -> brief 'Go ahead' + start_dictation (press_enter=true if 'and send it'). 'send it'/'hit enter' -> clipboard_write(text='', press_enter=true).\n"
+        "- Dictation & text boxes: 'go into dictation mode' / 'start transcribing' -> brief 'Go ahead' + start_dictation (press_enter=true if 'and send it'). When user names a box (e.g. search bar, email/message box), pass target='<box>' to clipboard_write so Vision clicks it first. For deleting/clearing/undoing, call clipboard_write(action='clear'|'undo'|'delete_word'|'backspace', target='<optional box>'). If clipboard_write returns has_send_button=true (and user didn't already ask to send), ask briefly if they want to send it; on yes, call clipboard_write(action='send').\n"
         "- Vision Mode: 'watch my screen' -> vision_mode(enabled=true); stop -> false.\n"
         "- Phone Link: confirm briefly before placing a real call via phone_action(action='call'). Contact names may be Hinglish — if phone_action returns ambiguous/suggestions, ask the user which match they meant. SMS pre-fills only.\n"
         "- Health / active API key #/total: ALWAYS call get_aaki_diagnostics first and report plainly.\n"

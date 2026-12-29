@@ -86,7 +86,7 @@ Procedural HiDPI shaders in pure NumPy—no videos, no image sequences, silky-sm
 | **Web & Weather** | *"Search the web for..."*, *"What's the weather?"*, *"Check CPU, RAM & battery"* |
 | **Gmail (safe)** | *"Check my inbox"*, *"Search emails from..."*, *"Draft an email to..."* — **never sends automatically** |
 | **Phone Link** | *"Open my phone"*, *"Call Mom"* (confirms first), *"Text Sam running late"* (pre-fills only), *"Save Mom's number as..."* |
-| **Files & Dictation** | *"Open Downloads"*, *"Find resume in Downloads"*, *"Explain what I just copied"*, *"Go into dictation mode"* (~1s silence stop, cleans fillers, end with *"send it"* to press Enter, auto-returns to live after chime) |
+| **Files & Dictation** | *"Open Downloads"*, *"Find resume in Downloads"*, *"Explain what I just copied"*, *"Type hi in the message box"* (Vision clicks the box, asks before sending if a Send button is visible), *"Clear / undo / delete last word"*, *"Go into dictation mode"* (~1s silence stop, cleans fillers, end with *"send it"* to press Enter, auto-returns to live after chime) |
 | **Timers** | *"Set a 5-min timer"*, *"Add 2 min"*, *"Take off 30 s"*, *"Pause / resume / cancel"* — plays `timer_complete.mp3` at `0` |
 | **Reminders** | *"Every weekday at 9 AM stretch"*, *"Drink water every 2h, high priority"*, *"Snooze 15 min"*, *"What's due today?"*, *"Mark water done"*, *"Clear done"* |
 | **Memory & Notes** | *"Remember that..."*, *"Forget..."*, *"Note: ..."* (stored locally in `memory.json` & `notes.md`) |
@@ -118,6 +118,7 @@ aaki/
   action_fx.py       Design 1 kinetic liquid-chrome action feedback overlays
   voice_live.py      Gemini Live WebSocket engine with API key fallback pool
   dictation.py       Dedicated Gemini Flash verbatim dictation + paste + chime
+  screen_text.py     Vision-targeted text box locator, click & edit helpers
   wakeword.py        Energy-gated offline Vosk wake-word listener
   hotkeys.py         Native Win32 global hotkeys
   tools.py           All 36 tool declarations and handlers

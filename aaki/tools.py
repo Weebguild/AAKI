@@ -34,6 +34,7 @@ from aaki.config import (
 from aaki import gmail_tool
 from aaki.dictation import _paste_preserving_clipboard
 from aaki.reminders import ReminderManager
+from aaki.screen_text import click_screen, edit_active_text, locate_text_box
 
 # Common Windows app aliases -> launch target
 _APP_ALIASES: dict[str, str] = {
@@ -349,7 +350,7 @@ class ToolExecutor:
             {"name": "web_search", "description": "Search web via DuckDuckGo.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "max_results": {"type": "INTEGER"}}, "required": ["query"]}},
             {"name": "get_clipboard", "description": "Read Windows clipboard text.", "parameters": {"type": "OBJECT", "properties": {}}},
             {"name": "start_dictation", "description": "Enter Gemini Flash dictation mode (auto-returns after chime). press_enter=true to send.", "parameters": {"type": "OBJECT", "properties": {"press_enter": {"type": "BOOLEAN"}}}},
-            {"name": "clipboard_write", "description": "Copy/type text into active box (auto_paste, replace_all, press_enter, restore_clipboard).", "parameters": {"type": "OBJECT", "properties": {"text": {"type": "STRING"}, "auto_paste": {"type": "BOOLEAN"}, "replace_all": {"type": "BOOLEAN"}, "press_enter": {"type": "BOOLEAN"}, "restore_clipboard": {"type": "BOOLEAN"}}, "required": ["text"]}},
+            {"name": "clipboard_write", "description": "Copy/paste/edit text in active or vision-targeted box. target='box name' finds & clicks it via Vision and detects any Send button. action='clear'|'undo'|'delete_word'|'backspace'|'select_all'|'send'. count repeats undo/delete_word/backspace. If has_send_button=true and press_enter=false, ask user if they want to send.", "parameters": {"type": "OBJECT", "properties": {"text": {"type": "STRING"}, "target": {"type": "STRING"}, "action": {"type": "STRING"}, "count": {"type": "INTEGER"}, "auto_paste": {"type": "BOOLEAN"}, "replace_all": {"type": "BOOLEAN"}, "press_enter": {"type": "BOOLEAN"}, "restore_clipboard": {"type": "BOOLEAN"}}}},
             {"name": "open_path", "description": "Open folder/project (in_vscode=true for VS Code).", "parameters": {"type": "OBJECT", "properties": {"target": {"type": "STRING"}, "in_vscode": {"type": "BOOLEAN"}}, "required": ["target"]}},
             {"name": "search_files", "description": "Find files by name in folder.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "folder": {"type": "STRING"}}, "required": ["query"]}},
             {"name": "organize_downloads", "description": "Sort Downloads (dry_run=true previews).", "parameters": {"type": "OBJECT", "properties": {"dry_run": {"type": "BOOLEAN"}}}},
@@ -1211,19 +1212,74 @@ class ToolExecutor:
 
     def _tool_clipboard_write(
         self,
-        text: str,
+        text: str = "",
+        target: str = "",
+        action: str = "",
+        count: int = 1,
         auto_paste: bool = False,
         replace_all: bool = False,
         press_enter: bool = False,
         restore_clipboard: bool = True,
     ) -> dict[str, Any]:
-        if auto_paste or replace_all or press_enter:
-            return self._tool_paste_text(
+        act = (action or "").strip().lower().replace("-", "_").replace(" ", "_")
+        tgt = (target or "").strip()
+
+        # Pure send/submit without a new target can click the cached send button if one was just seen.
+        if act in ("send", "submit", "enter", "press_enter") and not tgt and not text:
+            return edit_active_text("send", click_send_button=True)
+
+        located: dict[str, Any] | None = None
+        if tgt:
+            located = locate_text_box(tgt)
+            if not located.get("ok"):
+                return located
+            if act in ("send", "submit") and not text and located.get("send_coords"):
+                sx, sy = located["send_coords"]
+                click_screen(sx, sy)
+                return {
+                    "ok": True,
+                    "action": "send",
+                    "method": "click",
+                    "target": located.get("label", tgt),
+                    "send_label": located.get("send_label", "Send"),
+                }
+            click_screen(located["x"], located["y"])
+
+        # Handle edit/delete actions (clear, undo, delete_word, backspace, select_all, send)
+        if act and not text:
+            res = edit_active_text(
+                act,
+                count=count,
+                click_send_button=bool(act in ("send", "submit") and located and located.get("send_coords")),
+            )
+            if located:
+                res["target"] = located.get("label", tgt)
+            return res
+
+        # If both clear + text are requested, replace_all does both cleanly in one paste.
+        if act in ("clear", "delete_all", "erase", "erase_all", "replace", "replace_all"):
+            replace_all = True
+
+        should_paste = bool(tgt or auto_paste or replace_all or press_enter)
+        if should_paste:
+            res = self._tool_paste_text(
                 text,
                 replace_all=replace_all,
                 press_enter=press_enter,
                 restore_clipboard=restore_clipboard,
             )
+            if located:
+                res["target"] = located.get("label", tgt)
+                if located.get("has_send_button") and not press_enter:
+                    send_label = located.get("send_label") or "Send"
+                    res["has_send_button"] = True
+                    res["send_label"] = send_label
+                    res["note"] = (
+                        f"Pasted into '{res['target']}'. A '{send_label}' option is visible — "
+                        "ask the user briefly if they want to send it."
+                    )
+            return res
+
         return self._tool_set_clipboard(text)
 
     def _tool_control_timer(self, action: str) -> dict[str, Any]:
