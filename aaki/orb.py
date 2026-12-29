@@ -375,17 +375,43 @@ class OrbWidget(QWidget):
         if self.isVisible() and self._vis_dir != -1 and (time.monotonic() - self._idle_since) >= self._auto_hide_s:
             self.dissolve()
 
+    def _build_tray_icon(self) -> QIcon:
+        """Build a tightly-cropped, bright-rimmed multi-size liquid-chrome tray icon."""
+        arr = self._shader.render_rgba(1.45, level=0.52, params=STATE_PRESETS["speaking"], t_wall=1.45)
+        h, w, _ = arr.shape
+        ys, xs = np.where(arr[..., 3] > 40)
+        y0, y1 = max(0, int(ys.min()) - 2), min(h, int(ys.max()) + 3)
+        x0, x1 = max(0, int(xs.min()) - 2), min(w, int(xs.max()) + 3)
+        crop = arr[y0:y1, x0:x1].copy()
+        ch, cw = crop.shape[:2]
+        yy, xx = np.mgrid[0:ch, 0:cw].astype(np.float32)
+        rr = np.sqrt(((xx - cw * 0.5) / (cw * 0.5)) ** 2 + ((yy - ch * 0.5) / (ch * 0.5)) ** 2)
+        rim = np.exp(-(((rr - 0.90) / 0.10) ** 2.0)) * (crop[..., 3].astype(np.float32) / 255.0)
+        rgb = crop[..., :3].astype(np.float32) / 255.0
+        rgb = np.clip(
+            rgb * 1.18 + rim[..., None] * np.array([0.42, 0.86, 1.0], dtype=np.float32) * 0.72,
+            0.0,
+            1.0,
+        )
+        crop[..., :3] = (rgb * 255.0).astype(np.uint8)
+        qimg = QImage(crop.data, cw, ch, cw * 4, QImage.Format.Format_RGBA8888).copy()
+        base_pix = QPixmap.fromImage(qimg)
+        icon = QIcon()
+        for sz in (16, 20, 24, 32, 48, 64):
+            icon.addPixmap(
+                base_pix.scaled(
+                    sz, sz, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+                )
+            )
+        return icon
+
     def _setup_tray(self) -> None:
         if not QSystemTrayIcon.isSystemTrayAvailable():
             self._tray = None
             return
-        arr = self._shader.render_rgba(1.4, level=0.2, params=STATE_PRESETS["idle"], t_wall=0.0)
-        h, w, _ = arr.shape
-        qimg = QImage(arr.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
-        pix = QPixmap.fromImage(qimg).scaled(
-            32, 32, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
-        )
-        self._tray = QSystemTrayIcon(QIcon(pix), self)
+        icon = self._build_tray_icon()
+        self.setWindowIcon(icon)
+        self._tray = QSystemTrayIcon(icon, self)
         self._tray.setToolTip("AAKI — say 'AAKI' or press Ctrl+Space")
         self._tray.activated.connect(self._on_tray_activated)
         menu = self._build_menu(for_tray=True)
