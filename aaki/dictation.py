@@ -328,5 +328,5 @@ class DictationEngine:
         self._press_enter = False
         self._active = False
         if should_return and self._on_return_to_live:
-            time.sleep(0.15)
+            time.sleep(0.62)  # let the pearl-silver paste flash breathe cleanly before connecting
             self._on_return_to_live()

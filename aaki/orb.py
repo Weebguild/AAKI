@@ -475,7 +475,7 @@ class OrbWidget(QWidget):
 
         active_state = self._preview_state if (previewing and self._preview_state in STATE_PRESETS) else self._state
         target = STATE_PRESETS.get(active_state, STATE_PRESETS["idle"])
-        lerp_rate = 0.34 if active_state == "error" else 0.14
+        lerp_rate = 0.34 if active_state == "error" else (0.26 if active_state == "thinking" else 0.14)
         self._params = lerp_params(self._params, target, lerp_rate)
 
         target_level = self._level
