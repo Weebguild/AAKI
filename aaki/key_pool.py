@@ -125,3 +125,47 @@ def key_status(model: str, active_index: int = 0) -> dict[str, Any]:
         "cooling_down_keys": cooling,
         "summary": summary,
     }
+
+
+def is_quota_error(exc: Exception) -> bool:
+    """Return True when an exception indicates Gemini rate-limit / quota exhaustion."""
+    msg = str(exc).lower()
+    return any(tok in msg for tok in ("429", "quota", "resource_exhausted", "rate limit", "rate_limit"))
+
+
+def seconds_until_next_key(model: str) -> float:
+    """Return seconds until the earliest cooling key for `model` frees up (0 if one is ready)."""
+    keys = get_api_keys()
+    if not keys:
+        return 0.0
+    m = model.strip().lower()
+    now = time.time()
+    with _LOCK:
+        state = load_state()
+        cds = _load_clean_cooldowns(state, now)
+    rem = [cds.get(_slot_key(key_hash(k), m), 0.0) - now for k in keys]
+    if any(r <= 0.0 for r in rem):
+        return 0.0
+    return max(0.0, min(rem))
+
+
+def format_wait(seconds: float) -> str:
+    """Format a cooldown wait time nicely for humans."""
+    sec = max(1, int(round(seconds)))
+    if sec < 90:
+        return f"{sec} sec"
+    mins = max(1, round(sec / 60))
+    if mins < 90:
+        return f"{mins} min"
+    hrs = round(sec / 3600, 1)
+    return f"{hrs:g} hr"
+
+
+def quota_exhausted_message(model: str) -> str:
+    """Friendly, consistent message when all keys for `model` are rate-limited."""
+    total = len(get_api_keys())
+    wait_s = seconds_until_next_key(model)
+    eta = f" Next retry in ~{format_wait(wait_s)}." if wait_s > 0 else " Try again in a minute."
+    if total <= 1:
+        return f"Gemini rate limit reached for {model}.{eta}"
+    return f"All {total} Gemini keys are resting for {model}.{eta}"

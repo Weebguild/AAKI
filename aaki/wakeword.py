@@ -188,7 +188,12 @@ class WakeWordListener:
     def stop(self) -> None:
         self._stop.set()
 
-    def _matches(self, text: str, result_words: list[dict] | None = None) -> tuple[bool, float]:
+    def _matches(
+        self,
+        text: str,
+        result_words: list[dict] | None = None,
+        noisy_room: bool = False,
+    ) -> tuple[bool, float]:
         t = text.strip().lower()
         if not t:
             return False, 0.0
@@ -217,11 +222,11 @@ class WakeWordListener:
             ]
         min_conf = min(confs) if confs else 1.0
         if unk_count > 0:
-            threshold = 0.90
+            threshold = 0.94 if noisy_room else 0.90
         elif " " in matched_phrase:
-            threshold = 0.65
+            threshold = 0.72 if noisy_room else 0.65
         else:
-            threshold = 0.72
+            threshold = 0.80 if noisy_room else 0.72
         return (min_conf >= threshold), min_conf
 
     def _match_offline_command(self, text: str, result_words: list[dict] | None = None) -> str | None:
@@ -279,7 +284,8 @@ class WakeWordListener:
             self._ignore_speaker_audio,
         )
         block = int(self._sample_rate * 0.1)  # 100 ms chunks = fewer wakeups = lower battery
-        rms_threshold = 300.0  # int16 RMS gate: ignores distant murmur, catches normal voice
+        base_rms_threshold = 280.0  # minimum int16 RMS gate in quiet rooms
+        noise_floor = 120.0  # slow ambient RMS estimate for adaptive noisy-room gating
         speaker_peak_threshold = 0.025  # Ignore wake word while speakers play media/speech
         speaker_hang_s = 0.65
         spk_meter = _SpeakerPeakMeter() if self._ignore_speaker_audio else None
@@ -324,10 +330,16 @@ class WakeWordListener:
                             rms = float(np.sqrt(np.mean(arr * arr)))
                             peak = float(np.max(np.abs(arr)))
                             crest = peak / (rms + 1e-6)
+                            # Slowly adapt ambient noise floor during non-speech windows
+                            if now > hang_until and rms < max(base_rms_threshold * 1.4, noise_floor * 1.8):
+                                noise_floor = (noise_floor * 0.96) + (rms * 0.04)
+                            noisy_room = noise_floor > 220.0
+                            rms_threshold = max(base_rms_threshold, noise_floor * 2.6)
+                            min_streak = 3 if noisy_room else 2
                             # Reject sharp keyboard key-click transients (high crest factor)
                             if rms >= rms_threshold and crest < 7.5:
                                 speech_streak += 1
-                                if speech_streak >= 2:  # >=200 ms sustained voice before running Vosk
+                                if speech_streak >= min_streak:  # 200-300 ms sustained voice before running Vosk
                                     hang_until = now + 0.9
                             else:
                                 speech_streak = 0
@@ -346,15 +358,15 @@ class WakeWordListener:
                                     log.info("Offline command detected: %r -> %s (0 tokens)", text, cmd)
                                     self._on_offline_command(cmd)
                                     continue
-                                # Confidence-gated wake word check (blocks false wakes, stays snappy!)
-                                ok, conf = self._matches(text, res_words)
+                                # Confidence-gated wake word check (adapts tighter in noisy rooms)
+                                ok, conf = self._matches(text, res_words, noisy_room=noisy_room)
                                 if ok:
                                     rec.Reset()
                                     self._cooldown_until = now + 3.5
-                                    log.info("Wake word detected: %r (conf=%.2f)", text, conf)
+                                    log.info("Wake word detected: %r (conf=%.2f, noise=%.0f)", text, conf, noise_floor)
                                     self._on_wake()
                                 elif text and any(w != "[unk]" for w in text.split()):
-                                    log.info("Ignored low-confidence wake guess: %r (conf=%.2f)", text, conf)
+                                    log.info("Ignored low-confidence wake guess: %r (conf=%.2f, noise=%.0f)", text, conf, noise_floor)
                 except Exception as exc:
                     log.warning("Wake-word stream error: %s", exc)
                     time.sleep(1.0)

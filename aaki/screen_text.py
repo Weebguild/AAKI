@@ -18,7 +18,7 @@ from aaki import key_pool
 
 log = logging.getLogger("aaki.screen_text")
 
-_LOCATE_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite")
+_LOCATE_MODELS = ("gemini-2.5-flash",)
 
 _KEYEVENTF_KEYUP = 0x0002
 _MOUSEEVENTF_LEFTDOWN = 0x0002
@@ -267,4 +267,6 @@ def locate_text_box(target: str) -> dict[str, Any]:
                 log.warning("Box locate %s key #%d failed: %s", model, idx, msg[:120])
                 continue
 
+    if last_err and key_pool.is_quota_error(last_err):
+        return {"ok": False, "error": key_pool.quota_exhausted_message(_LOCATE_MODELS[0])}
     return {"ok": False, "error": f"Vision box lookup failed: {last_err or 'no API key available'}"}

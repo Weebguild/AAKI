@@ -295,7 +295,7 @@ class GeminiLiveEngine:
             if last_exc is not None:
                 log.exception("Gemini Live session error", exc_info=last_exc)
                 if self._is_quota_error(last_exc):
-                    msg = f"All {total} Gemini key(s) hit quota limit" if total > 1 else "Gemini quota exceeded (add fallback keys in .env)"
+                    msg = key_pool.quota_exhausted_message(self._live_model())
                     self._on_state("error", msg)
                 else:
                     self._on_state("error", str(last_exc)[:120])

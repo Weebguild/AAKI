@@ -35,7 +35,7 @@ _MAX_SECONDS = 45.0
 _SILENCE_STOP_S = 1.65
 _INITIAL_WAIT_S = 6.0
 _SPEECH_RMS_THRESHOLD = 0.008
-_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite")
+_MODELS = ("gemini-2.5-flash",)
 
 _TRANSCRIBE_PROMPT = (
     "Transcribe this audio cleanly and naturally with accurate punctuation and capitalization. "
@@ -305,7 +305,12 @@ class DictationEngine:
             text = self._transcribe(wav_bytes)
         except Exception as exc:
             log.exception("Dictation transcription failed: %s", exc)
-            self._on_state("error", "Transcription failed")
+            msg = (
+                key_pool.quota_exhausted_message(_MODELS[0])
+                if key_pool.is_quota_error(exc)
+                else "Transcription failed"
+            )
+            self._on_state("error", msg)
             self._active = False
             return
 

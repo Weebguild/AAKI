@@ -32,7 +32,7 @@ log = logging.getLogger("aaki.form_bridge")
 
 BRIDGE_HOST = "127.0.0.1"
 BRIDGE_PORT = 47123
-_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite")
+_MODELS = ("gemini-2.5-flash",)
 
 _cmd_queue: queue.Queue[dict[str, Any]] = queue.Queue()
 _waiters: dict[str, tuple[threading.Event, dict[str, Any]]] = {}
@@ -296,7 +296,12 @@ def fill_active_form(mode: str = "fill", overwrite: bool = False) -> dict[str, A
     try:
         assignments = _map_fields_with_gemini(fields, prof)
     except Exception as exc:
-        return {"ok": False, "error": f"Failed to map form fields: {exc}"}
+        msg = (
+            key_pool.quota_exhausted_message(_MODELS[0])
+            if key_pool.is_quota_error(exc)
+            else f"Failed to map form fields: {exc}"
+        )
+        return {"ok": False, "error": msg}
 
     if not assignments:
         return {
