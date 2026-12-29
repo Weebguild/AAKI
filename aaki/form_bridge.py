@@ -8,14 +8,18 @@ matches without ever clicking Submit or touching sensitive fields.
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
+import mimetypes
 import queue
 import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlparse
 
 from google import genai
 from google.genai import types
@@ -152,6 +156,34 @@ def _send_command(action: str, payload: Any = None, timeout_s: float = 8.0) -> d
     return box.get("data") or {"ok": False, "error": "Empty extension response."}
 
 
+def _resolve_resume_file(raw_path: str) -> dict[str, str] | None:
+    """Resolve a local path or `file:///` URL to a base64 attachment payload (<=10 MB)."""
+    rp = (raw_path or "").strip().strip('"').strip("'")
+    if not rp:
+        return None
+    if rp.lower().startswith("file://"):
+        parsed = urlparse(rp)
+        decoded = unquote(parsed.path)
+        if decoded.startswith("/") and len(decoded) >= 3 and decoded[2] == ":":
+            decoded = decoded[1:]
+        path = Path(decoded)
+    else:
+        path = Path(rp).expanduser()
+    if not path.is_file():
+        log.warning("resume_path not found: %s", path)
+        return None
+    size = path.stat().st_size
+    if size <= 0 or size > 10 * 1024 * 1024:
+        log.warning("resume_path size out of bounds (%d bytes): %s", size, path)
+        return None
+    mime = mimetypes.guess_type(path.name)[0] or "application/pdf"
+    return {
+        "file_name": path.name,
+        "mime_type": mime,
+        "file_b64": base64.b64encode(path.read_bytes()).decode("ascii"),
+    }
+
+
 def _map_fields_with_gemini(
     fields: list[dict[str, Any]],
     profile: dict[str, str],
@@ -164,6 +196,7 @@ def _map_fields_with_gemini(
         "- Only include a field when the profile genuinely contains the answer.\n"
         "- For <select> fields with options, pick the exact matching option text.\n"
         "- For radio/checkbox inputs (e.g. Male/Female/Other), set value to 'true' for the matching option and omit non-matching options.\n"
+        "- For type='file' inputs: ONLY if the field specifically asks for a Resume or CV (NOT photo/picture/avatar/ID/passport) AND profile contains resume_path, set value to '__RESUME__'.\n"
         "- Never invent missing info; omit unknown fields.\n"
         "- Never fill passwords, OTPs, card numbers, or government IDs.\n\n"
         f"Profile:\n{json.dumps(profile, ensure_ascii=False)}\n\n"
@@ -273,6 +306,20 @@ def fill_active_form(mode: str = "fill", overwrite: bool = False) -> dict[str, A
             "skipped_labels": [f.get("label") or f.get("name") for f in fields[:12]],
             "note": "No matching profile details found for this form.",
         }
+
+    # Expand any __RESUME__ marker into the actual file bytes for DataTransfer upload.
+    resume_payload: dict[str, str] | None = None
+    hydrated: list[dict[str, Any]] = []
+    for entry in assignments:
+        if str(entry.get("value") or "").strip() == "__RESUME__":
+            if resume_payload is None:
+                resume_payload = _resolve_resume_file(prof.get("resume_path", ""))
+            if not resume_payload:
+                continue
+            hydrated.append({**entry, "file": resume_payload})
+        else:
+            hydrated.append(entry)
+    assignments = hydrated
 
     fill_res = _send_command("fill", payload={"assignments": assignments, "overwrite": bool(overwrite)})
     if not fill_res.get("ok"):

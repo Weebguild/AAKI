@@ -4,7 +4,7 @@
   window.__aakiLastFill = [];
 
   const BLOCKED_INPUT_TYPES = new Set([
-    "password", "hidden", "file", "submit", "button", "reset", "image"
+    "password", "hidden", "submit", "button", "reset", "image"
   ]);
   const BLOCKED_AUTOCOMPLETE = /password|one-time-code|cc-|card|cvc|cvv/i;
   const BLOCKED_LABEL = /password|passcode|otp|one[- ]time|cvv|cvc|card number|credit card|debit card|aadhaar|aadhar|ssn|social security|pan number/i;
@@ -119,6 +119,11 @@
           .map((o) => ({ value: o.value, text: o.text.trim() }));
       }
 
+      if (type === "file") {
+        item.accept = (el.getAttribute("accept") || "").trim();
+        item.has_file = !!(el.files && el.files.length > 0);
+      }
+
       fields.push(item);
       idx += 1;
     }
@@ -226,6 +231,27 @@
     return true;
   }
 
+  function attachBase64File(el, fileSpec, overwrite = false) {
+    if (!fileSpec || !fileSpec.file_b64 || !fileSpec.file_name) return false;
+    if (el.files && el.files.length > 0 && !overwrite) return "skipped_non_empty";
+    try {
+      const bin = atob(fileSpec.file_b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      const file = new File([bytes], fileSpec.file_name, {
+        type: fileSpec.mime_type || "application/pdf",
+      });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      el.files = dt.files;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    } catch (_err) {
+      return false;
+    }
+  }
+
   async function fillFields(assignments, overwrite = false) {
     const filled = [];
     const skipped = [];
@@ -256,7 +282,10 @@
         text: el.textContent,
       };
 
-      const res = await setNativeValue(el, String(entry.value ?? ""), overwrite);
+      const res =
+        tag === "input" && itype === "file"
+          ? attachBase64File(el, entry.file, overwrite)
+          : await setNativeValue(el, String(entry.value ?? ""), overwrite);
       if (res === "skipped_non_empty") {
         keptExisting.push(label);
       } else if (res === true) {
@@ -285,6 +314,12 @@
       if (!el || !el.isConnected) continue;
       if (item.isContentEditable) {
         el.textContent = item.text ?? "";
+      } else if (item.tag === "input" && item.itype === "file") {
+        try {
+          el.files = new DataTransfer().files;
+        } catch (_e) {
+          el.value = "";
+        }
       } else if (item.tag === "input" && (item.itype === "radio" || item.itype === "checkbox")) {
         el.checked = !!item.checked;
       } else {
