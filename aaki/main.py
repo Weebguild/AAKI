@@ -17,6 +17,7 @@ from aaki.form_bridge import start_bridge_server
 from aaki.hotkeys import GlobalHotkeyListener
 from aaki.orb import OrbWidget
 from aaki.reminders import ReminderManager
+from aaki.toast import show_reminder_toast
 from aaki.tools import TimerManager
 from aaki.voice_live import GeminiLiveEngine
 from aaki.wakeword import WakeWordListener
@@ -68,7 +69,15 @@ def main() -> int:
             orb_ref[0].timer_finished.emit(label)
 
     timers = TimerManager(on_done=on_timer_done)
-    reminders = ReminderManager(on_due=lambda text: on_timer_done(f"Reminder: {text}"))
+    def on_reminder_due(text: str) -> None:
+        on_timer_done(f"Reminder: {text}")
+        show_reminder_toast(
+            text,
+            on_snooze=lambda q: reminders.snooze(query=q, minutes=10),
+            on_done=lambda q: reminders.complete(q),
+        )
+
+    reminders = ReminderManager(on_due=on_reminder_due)
     reminders.start()
 
     def on_state(state: str, note: str) -> None:

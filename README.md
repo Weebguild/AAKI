@@ -129,6 +129,7 @@ aaki/
   form_bridge.py     Localhost-only DOM form-filling bridge for Zen/Firefox
   gmail_tool.py      Read & draft-only IMAP Gmail helper
   reminders.py       Persistent recurring/snoozable reminder engine
+  toast.py           Interactive Windows Action Center toasts (Snooze 10m / Done)
   config.py          Config, memory, routines & self-knowledge prompt builder
 config.yaml          Identity, voice, city, hotkeys, timeouts & echo guard
 routines.yaml        Custom voice macros

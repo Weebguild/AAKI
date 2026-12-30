@@ -19,6 +19,7 @@ dependencies = [
     "vosk>=0.3.45",
     "ddgs>=9.0.0",
     "screen-brightness-control>=0.24.0",
+    "windows-toasts>=1.4.0",
 ]
 
 [project.scripts]
