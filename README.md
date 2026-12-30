@@ -119,7 +119,7 @@ aaki/
   dissolve_shader.py 60 FPS 23-droplet ferrofluid appear/disappear shader
   action_fx.py       Design 1 kinetic liquid-chrome action feedback overlays
   voice_live.py      Gemini Live WebSocket engine with API key fallback pool
-  dictation.py       Dedicated Gemini Flash verbatim dictation + paste + chime
+  dictation.py       Fast dictation (Groq Whisper Turbo primary + Gemini Flash fallback)
   screen_text.py     Vision-targeted text box locator, click & edit helpers
   wakeword.py        Energy-gated offline Vosk wake-word listener
   hotkeys.py         Native Win32 global hotkeys

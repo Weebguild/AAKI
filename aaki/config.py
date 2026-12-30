@@ -58,6 +58,12 @@ def get_api_key() -> str:
     return keys[0] if keys else ""
 
 
+def get_groq_api_key() -> str:
+    load_env()
+    k = os.environ.get("GROQ_API_KEY", "").strip()
+    return "" if (not k or k == "your-groq-api-key-here") else k
+
+
 def load_config() -> dict[str, Any]:
     if not CONFIG_PATH.exists():
         return {}

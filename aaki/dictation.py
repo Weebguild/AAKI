@@ -1,11 +1,12 @@
-"""Fast, high-accuracy verbatim dictation via Gemini Flash (`thinking_budget=0`).
+"""Wispr-Flow-grade fast dictation: Groq Whisper Turbo primary + Gemini Flash fallback.
 
-Keeps zero live-typing flicker and zero backspace races:
-  - Records 16 kHz / 40 ms audio locally with auto-silence stop.
-  - Uses a warm cached `genai.Client` pool + `thinking_budget=0` on
-    `gemini-2.5-flash` for crisp punctuation and fast (~2s) turnaround.
-  - Pastes cleanly while preserving the clipboard, plays the chime, and
-    returns to live chat when started by voice.
+Features:
+  - Sub-second primary STT via Groq `whisper-large-v3-turbo` over a warm keep-alive
+    `httpx.Client` (automatic seamless fallback to `gemini-2.5-flash` with `thinking_budget=0`).
+  - Personal vocabulary dictionary auto-loaded from `profile.json` (`full_name`, `skills`,
+    `AAKI`, `Weebguild`).
+  - Active-app context detection (chat vs email/docs vs code) for natural formatting.
+  - Self-corrections, filler cleanup, trailing `"send it"` detection, and clipboard-preserving paste.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import time
 import wave
 from typing import Callable
 
+import httpx
 import numpy as np
 import pyperclip
 import sounddevice as sd
@@ -26,26 +28,26 @@ from google import genai
 from google.genai import types
 
 from aaki import key_pool
-from aaki.config import get_api_keys
+from aaki.config import get_api_keys, get_groq_api_key
+from aaki.profile import PROFILE_PATH, flat_profile
 
 log = logging.getLogger("aaki.dictation")
 
 _SAMPLE_RATE = 16000
 _CHUNK_FRAMES = 640  # 40 ms
 _MAX_SECONDS = 45.0
-_SILENCE_STOP_S = 1.65
+_SILENCE_STOP_S = 1.20
 _INITIAL_WAIT_S = 6.0
 _SPEECH_RMS_THRESHOLD = 0.008
 _MODELS = ("gemini-2.5-flash",)
+_GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+_GROQ_MODEL = "whisper-large-v3-turbo"
 
+_groq_client: httpx.Client | None = None
+_groq_lock = threading.Lock()
 _client_cache: dict[str, genai.Client] = {}
 _client_lock = threading.Lock()
-
-_TRANSCRIBE_PROMPT = (
-    "Transcribe this audio cleanly and naturally with accurate punctuation and capitalization. "
-    "Remove obvious filler stutters (like 'um', 'uh') while keeping the speaker's exact wording. "
-    "Output ONLY the transcribed text — no quotes, no commentary, no markdown."
-)
+_dict_cache: tuple[float, str] = (0.0, "")
 
 _SEND_SUFFIX_RE = re.compile(
     r"[\s,.;:!?-]*(?:and\s+)?(?:send\s+it|hit\s+enter|press\s+enter|submit\s+it|send\s+that|hit\s+send|send)\s*[.!?]*$",
@@ -63,14 +65,98 @@ _VK_V = 0x56
 _VK_RETURN = 0x0D
 
 
-def _get_client(api_key: str) -> genai.Client:
-    """Reuse genai.Client instances to keep TLS connections warm across dictations."""
+def _get_groq_client() -> httpx.Client:
+    global _groq_client
+    with _groq_lock:
+        if _groq_client is None:
+            _groq_client = httpx.Client(timeout=12.0)
+        return _groq_client
+
+
+def _get_gemini_client(api_key: str) -> genai.Client:
     with _client_lock:
         cli = _client_cache.get(api_key)
         if cli is None:
             cli = genai.Client(api_key=api_key)
             _client_cache[api_key] = cli
         return cli
+
+
+def _get_active_app_mode() -> tuple[str, str]:
+    """Return (window_title, mode) where mode is 'chat', 'code', 'email', or 'general'."""
+    try:
+        hwnd = ctypes.windll.user32.GetForegroundWindow()
+        if not hwnd:
+            return "", "general"
+        length = ctypes.windll.user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return "", "general"
+        buf = ctypes.create_unicode_buffer(length + 1)
+        ctypes.windll.user32.GetWindowTextW(hwnd, buf, length + 1)
+        title = buf.value
+    except Exception:
+        return "", "general"
+    low = title.lower()
+    if any(w in low for w in ("whatsapp", "discord", "telegram", "slack", "messages", "messenger")):
+        return title, "chat"
+    if any(w in low for w in ("visual studio code", "vscode", "cursor", "terminal", "powershell", "cmd")):
+        return title, "code"
+    if any(w in low for w in ("gmail", "outlook", "mail", "google docs", "notion", "word")):
+        return title, "email"
+    return title, "general"
+
+
+def _build_dictionary_hint() -> str:
+    """Build a compact personal vocabulary hint cached by profile.json mtime."""
+    global _dict_cache
+    try:
+        mtime = PROFILE_PATH.stat().st_mtime if PROFILE_PATH.exists() else 0.0
+    except Exception:
+        mtime = 0.0
+    if _dict_cache[1] and _dict_cache[0] == mtime:
+        return _dict_cache[1]
+    terms: list[str] = ["AAKI", "Weebguild", "PySide6", "Wispr Flow"]
+    try:
+        prof = flat_profile()
+        full_name = prof.get("full_name", "").strip()
+        if full_name:
+            terms.append(full_name)
+        skills = prof.get("skills", "")
+        for part in skills.split(","):
+            tok = part.strip()
+            if tok and tok not in terms and len(tok) <= 28:
+                terms.append(tok)
+    except Exception:
+        pass
+    hint = ", ".join(terms)[:220]
+    _dict_cache = (mtime, hint)
+    return hint
+
+
+def _build_gemini_prompt(app_title: str, app_mode: str, vocab: str) -> str:
+    style_rule = {
+        "chat": "Use natural, concise casual chat tone (skip stiff trailing period on short messages).",
+        "code": "Preserve technical terms, identifiers, filenames, and developer casing accurately.",
+        "email": "Use crisp, polished sentence casing and proper paragraph punctuation.",
+        "general": "Use clean, natural punctuation and capitalization.",
+    }.get(app_mode, "Use clean, natural punctuation and capitalization.")
+    app_line = f"Active app: {app_title}\n" if app_title else ""
+    vocab_line = f"Custom vocabulary/spelling hints: {vocab}\n" if vocab else ""
+    return (
+        "Transcribe this audio cleanly and verbatim.\n"
+        "- Remove obvious filler stutters ('um', 'uh').\n"
+        "- If the speaker explicitly corrects themselves mid-sentence (e.g. 'meet at 5, actually 6'), output only the corrected final version.\n"
+        f"- {style_rule}\n"
+        f"{app_line}{vocab_line}"
+        "Output ONLY the final transcribed text — no quotes, no commentary, no markdown."
+    )
+
+
+def _apply_chat_polish(text: str, app_mode: str) -> str:
+    """Subtle Wispr-Flow-style touch: drop stiff trailing period on short single-line chats."""
+    if app_mode == "chat" and "\n" not in text and len(text) < 80 and text.endswith(".") and not text.endswith("..."):
+        return text[:-1]
+    return text
 
 
 def _pcm_to_wav_bytes(pcm_int16: np.ndarray, sample_rate: int = _SAMPLE_RATE) -> bytes:
@@ -147,7 +233,7 @@ def _paste_preserving_clipboard(
 
 
 class DictationEngine:
-    """Fast verbatim dictation backed by warmed Gemini Flash (`thinking_budget=0`)."""
+    """Fast verbatim dictation: Groq Whisper Turbo primary + Gemini Flash fallback."""
 
     def __init__(
         self,
@@ -171,6 +257,17 @@ class DictationEngine:
         self._active = False
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
+        # Warm dictionary cache + Groq TLS connection quietly on startup.
+        threading.Thread(target=self._warmup, daemon=True, name="aaki-dictate-warm").start()
+
+    @staticmethod
+    def _warmup() -> None:
+        _build_dictionary_hint()
+        if get_groq_api_key():
+            try:
+                _get_groq_client().head("https://api.groq.com")
+            except Exception:
+                pass
 
     @property
     def active(self) -> bool:
@@ -185,8 +282,8 @@ class DictationEngine:
     def start(self, return_to_live: bool = False, press_enter: bool = False) -> None:
         if self._active:
             return
-        if not get_api_keys():
-            self._on_state("error", "Missing GEMINI_API_KEY in .env")
+        if not get_groq_api_key() and not get_api_keys():
+            self._on_state("error", "Missing GROQ_API_KEY / GEMINI_API_KEY in .env")
             return
         if self._stop_live_if_active:
             self._stop_live_if_active()
@@ -200,22 +297,54 @@ class DictationEngine:
     def stop(self) -> None:
         self._stop_event.set()
 
-    def _transcribe(self, wav_bytes: bytes) -> str:
+    def _transcribe_groq(self, wav_bytes: bytes, vocab: str) -> str:
+        groq_key = get_groq_api_key()
+        if not groq_key:
+            return ""
+        t0 = time.monotonic()
+        client = _get_groq_client()
+        data = {
+            "model": _GROQ_MODEL,
+            "response_format": "json",
+            "temperature": "0",
+        }
+        if vocab:
+            data["prompt"] = vocab
+        resp = client.post(
+            _GROQ_URL,
+            headers={"Authorization": f"Bearer {groq_key}"},
+            files={"file": ("audio.wav", wav_bytes, "audio/wav")},
+            data=data,
+        )
+        if resp.status_code != 200:
+            raise RuntimeError(f"Groq HTTP {resp.status_code}: {resp.text[:140]}")
+        text = (resp.json().get("text") or "").strip()
+        if text:
+            log.info(
+                "Dictation transcribed with %s (Groq, %d chars, %.2fs).",
+                _GROQ_MODEL,
+                len(text),
+                time.monotonic() - t0,
+            )
+        return text
+
+    def _transcribe_gemini(self, wav_bytes: bytes, app_title: str, app_mode: str, vocab: str) -> str:
         audio_part = types.Part.from_bytes(data=wav_bytes, mime_type="audio/wav")
-        last_err: Exception | None = None
+        prompt = _build_gemini_prompt(app_title, app_mode, vocab)
         gen_cfg = types.GenerateContentConfig(
             temperature=0.0,
             thinking_config=types.ThinkingConfig(thinking_budget=0),
         )
+        last_err: Exception | None = None
         for model in _MODELS:
             for idx0, key in key_pool.ordered_keys(model):
                 idx = idx0 + 1
                 try:
-                    client = _get_client(key)
+                    client = _get_gemini_client(key)
                     t0 = time.monotonic()
                     resp = client.models.generate_content(
                         model=model,
-                        contents=[_TRANSCRIBE_PROMPT, audio_part],
+                        contents=[prompt, audio_part],
                         config=gen_cfg,
                     )
                     text = (getattr(resp, "text", None) or "").strip()
@@ -242,6 +371,17 @@ class DictationEngine:
         if last_err:
             raise last_err
         return ""
+
+    def _transcribe(self, wav_bytes: bytes, app_title: str, app_mode: str) -> str:
+        vocab = _build_dictionary_hint()
+        if get_groq_api_key():
+            try:
+                text = self._transcribe_groq(wav_bytes, vocab)
+                if text:
+                    return text
+            except Exception as exc:
+                log.warning("Groq dictation failed; falling back to Gemini Flash: %s", exc)
+        return self._transcribe_gemini(wav_bytes, app_title, app_mode, vocab)
 
     def _run(self) -> None:
         chunks: list[np.ndarray] = []
@@ -323,10 +463,11 @@ class DictationEngine:
                 self._on_return_to_live()
             return
 
+        app_title, app_mode = _get_active_app_mode()
         self._on_state("thinking", "Transcribing…")
         try:
             wav_bytes = _pcm_to_wav_bytes(pcm, _SAMPLE_RATE)
-            text = self._transcribe(wav_bytes)
+            text = self._transcribe(wav_bytes, app_title, app_mode)
         except Exception as exc:
             log.exception("Dictation transcription failed: %s", exc)
             msg = (
@@ -344,6 +485,7 @@ class DictationEngine:
             return
 
         text = _strip_leaked_cue(text, from_voice=self._return_to_live)
+        text = _apply_chat_polish(text, app_mode)
         text, auto_send = _split_send_command(text)
         should_send = self._press_enter or auto_send
         _paste_preserving_clipboard(text, press_enter=should_send)
