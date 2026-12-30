@@ -20,7 +20,7 @@ hotkeys:
   dictate: ctrl+alt+space
 
 orb:
-  size: 88
+  size: 62
   idle_opacity: 0.94
   active_opacity: 1.0
   # Auto-dissolve into background a few seconds after returning to idle.

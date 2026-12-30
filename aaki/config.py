@@ -79,6 +79,11 @@ def load_routines() -> dict[str, Any]:
     return data.get("routines", {}) or {}
 
 
+def save_routines(routines: dict[str, Any]) -> None:
+    with ROUTINES_PATH.open("w", encoding="utf-8") as f:
+        yaml.safe_dump({"routines": routines}, f, sort_keys=False, allow_unicode=True)
+
+
 def load_memory() -> dict[str, Any]:
     if not MEMORY_PATH.exists():
         return {"user_name": "", "facts": []}

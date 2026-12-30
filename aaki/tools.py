@@ -30,6 +30,7 @@ from aaki.config import (
     load_memory,
     load_routines,
     save_memory,
+    save_routines,
 )
 from aaki import form_bridge, gmail_tool, profile as profile_vault
 from aaki.dictation import _paste_preserving_clipboard
@@ -365,7 +366,7 @@ class ToolExecutor:
             {"name": "reminder", "description": "Reminders: set/list/update/snooze/complete/delete; repeat, priority, minutes.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "text": {"type": "STRING"}, "due_iso": {"type": "STRING"}, "query": {"type": "STRING"}, "repeat": {"type": "STRING"}, "priority": {"type": "STRING"}, "minutes": {"type": "INTEGER"}}, "required": ["action"]}},
             {"name": "add_note", "description": "Append note to notes.md.", "parameters": {"type": "OBJECT", "properties": {"text": {"type": "STRING"}}, "required": ["text"]}},
             {"name": "memory", "description": "Memory: add/remove fact.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "text": {"type": "STRING"}}, "required": ["action", "text"]}},
-            {"name": "run_routine", "description": "Run routines.yaml macro.", "parameters": {"type": "OBJECT", "properties": {"name": {"type": "STRING"}}, "required": ["name"]}},
+            {"name": "run_routine", "description": "Manage/run custom routines.yaml macros. action='run'|'save'|'list'|'delete'. For 'save', pass name, description, and actions JSON string (array of objects with 'type' + tool args). Only run routines the user explicitly asked for.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "name": {"type": "STRING"}, "description": {"type": "STRING"}, "actions_json": {"type": "STRING"}}}},
             {"name": "check_inbox", "description": "Read/search Gmail (read-only).", "parameters": {"type": "OBJECT", "properties": {"limit": {"type": "INTEGER"}, "unread_only": {"type": "BOOLEAN"}, "query": {"type": "STRING"}}}},
             {"name": "draft_email", "description": "Save Gmail draft (never sends).", "parameters": {"type": "OBJECT", "properties": {"to": {"type": "STRING"}, "subject": {"type": "STRING"}, "body": {"type": "STRING"}}, "required": ["to", "subject", "body"]}},
             {"name": "phone_action", "description": "Phone Link: open, call, sms (pre-fill), search (fuzzy/Hinglish), save_contact, list_contacts, delete_contact. Confirm before calling.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "contact": {"type": "STRING"}, "number": {"type": "STRING"}, "message": {"type": "STRING"}}, "required": ["action"]}},
@@ -610,9 +611,53 @@ class ToolExecutor:
         save_memory(mem)
         return {"ok": True, "removed": removed}
 
-    def _tool_run_routine(self, name: str) -> dict[str, Any]:
+    def _tool_run_routine(
+        self,
+        name: str = "",
+        action: str = "run",
+        description: str = "",
+        actions_json: str = "",
+    ) -> dict[str, Any]:
         routines = load_routines()
-        key = name.strip().lower()
+        act = (action or "run").strip().lower()
+        key = (name or "").strip().lower()
+
+        if act == "list":
+            return {
+                "ok": True,
+                "count": len(routines),
+                "routines": {k: (v.get("description", "") if isinstance(v, dict) else "") for k, v in routines.items()},
+            }
+
+        if act in ("save", "create", "add", "update"):
+            if not key:
+                return {"ok": False, "error": "Provide a routine name."}
+            try:
+                parsed = json.loads(actions_json) if actions_json else []
+            except Exception as exc:
+                return {"ok": False, "error": f"Invalid actions_json: {exc}"}
+            if not isinstance(parsed, list) or not parsed:
+                return {"ok": False, "error": "Provide a non-empty list of actions with a 'type' field."}
+            routines[key] = {
+                "description": (description or f"Custom routine: {key}").strip(),
+                "actions": parsed,
+            }
+            save_routines(routines)
+            return {"ok": True, "saved": key, "action_count": len(parsed)}
+
+        if act in ("delete", "remove", "clear"):
+            if not key:
+                return {"ok": False, "error": "Provide a routine name to delete."}
+            if key not in routines:
+                return {"ok": False, "error": f"Routine not found: {name}"}
+            del routines[key]
+            save_routines(routines)
+            return {"ok": True, "deleted": key}
+
+        if not routines:
+            return {"ok": False, "error": "No routines saved yet. Ask me to create one first."}
+        if not key:
+            return {"ok": False, "error": "Provide a routine name to run."}
         routine = routines.get(key)
         if not routine:
             for rname, rdata in routines.items():
