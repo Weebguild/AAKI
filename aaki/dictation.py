@@ -41,7 +41,15 @@ _INITIAL_WAIT_S = 6.0
 _SPEECH_RMS_THRESHOLD = 0.008
 _MODELS = ("gemini-2.5-flash",)
 _GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+_GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 _GROQ_MODEL = "whisper-large-v3-turbo"
+_GROQ_FIX_MODEL = "qwen/qwen3.8-27b"
+
+# Unambiguous self-correction phrases only — avoids false positives on 'actually'/'sorry'/'i mean'.
+_SELF_CORRECTION_RE = re.compile(
+    r"\b(?:scratch\s+that|no\s+wait|wait\s+no|make\s+that|never\s+mind|nevermind|cancel\s+that|erase\s+that|forget\s+that|change\s+that\s+to)\b",
+    re.IGNORECASE,
+)
 
 _groq_client: httpx.Client | None = None
 _groq_lock = threading.Lock()
@@ -372,13 +380,62 @@ class DictationEngine:
             raise last_err
         return ""
 
+    def _apply_self_correction_groq(self, text: str) -> str:
+        """Resolve unambiguous mid-sentence corrections via fast Groq 8B LLM (1.5s timeout)."""
+        if not text or not _SELF_CORRECTION_RE.search(text):
+            return text
+        groq_key = get_groq_api_key()
+        if not groq_key:
+            return text
+        t0 = time.monotonic()
+        try:
+            resp = _get_groq_client().post(
+                _GROQ_CHAT_URL,
+                headers={"Authorization": f"Bearer {groq_key}"},
+                json={
+                    "model": _GROQ_FIX_MODEL,
+                    "temperature": 0,
+                    "max_tokens": min(256, max(48, len(text) + 32)),
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": (
+                                "You clean up dictated text ONLY by applying explicit self-corrections "
+                                "(e.g. 'meet at 5, no wait, make that 6' -> 'meet at 6', "
+                                "'say hi, scratch that, say hello' -> 'say hello'). "
+                                "Keep every other word, casing, slang, and Hinglish verbatim. "
+                                "Output ONLY the final cleaned text with no quotes or explanation."
+                            ),
+                        },
+                        {"role": "user", "content": text},
+                    ],
+                },
+                timeout=1.5,
+            )
+            if resp.status_code != 200:
+                return text
+            choices = resp.json().get("choices") or []
+            fixed = ((choices[0].get("message") or {}).get("content") or "").strip().strip('"')
+            if fixed and len(fixed) <= len(text) + 40:
+                log.info(
+                    "Self-correction applied (%s, %.2fs): %d -> %d chars.",
+                    _GROQ_FIX_MODEL,
+                    time.monotonic() - t0,
+                    len(text),
+                    len(fixed),
+                )
+                return fixed
+        except Exception as exc:
+            log.warning("Self-correction skipped (%s); keeping raw transcript.", exc)
+        return text
+
     def _transcribe(self, wav_bytes: bytes, app_title: str, app_mode: str) -> str:
         vocab = _build_dictionary_hint()
         if get_groq_api_key():
             try:
                 text = self._transcribe_groq(wav_bytes, vocab)
                 if text:
-                    return text
+                    return self._apply_self_correction_groq(text)
             except Exception as exc:
                 log.warning("Groq dictation failed; falling back to Gemini Flash: %s", exc)
         return self._transcribe_gemini(wav_bytes, app_title, app_mode, vocab)

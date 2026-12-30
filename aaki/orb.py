@@ -81,11 +81,12 @@ class OrbWidget(QWidget):
         self._auto_hide_s = float(orb_cfg.get("auto_hide_s", 4.0))
         self._pinned = not self._auto_hide
         self._dpr = max(1.0, float(QApplication.primaryScreen().devicePixelRatio() if QApplication.primaryScreen() else 1.0))
-        self._shader = LiquidOrbShader(size=int(round(self._canvas * self._dpr)))
-        self._vision_shader = VisionLensShader(size=int(round(self._canvas * self._dpr)))
-        self._timer_shader = TimerLensShader(size=int(round(self._canvas * self._dpr)))
-        self._dissolve_shader = MetaballTransitionShader(size=int(round(self._canvas * self._dpr)))
-        self._action_fx = ActionFX(size=int(round(self._canvas * self._dpr)))
+        render_size = min(140, int(round(self._canvas * self._dpr)))
+        self._shader = LiquidOrbShader(size=render_size)
+        self._vision_shader = VisionLensShader(size=render_size)
+        self._timer_shader = TimerLensShader(size=render_size)
+        self._dissolve_shader = MetaballTransitionShader(size=render_size)
+        self._action_fx = ActionFX(size=render_size)
         self._fx_action: str = ""
         self._fx_start: float = 0.0
         self._fx_dur: float = 0.65
@@ -304,7 +305,7 @@ class OrbWidget(QWidget):
             self.move(self._base_pos)
             self.show()
         if not self._anim.isActive():
-            self._anim.start(16)
+            self._anim.start(20)
         if self._vis < 0.99 or self._vis_dir == -1:
             self._vis_dir = 1
             self._vis_elapsed = 0.0
@@ -464,10 +465,10 @@ class OrbWidget(QWidget):
             or (self._state == "listening" and self._smooth_level > 0.14)
             or (previewing and self._preview_state in ("appear", "disappear", "dissolve"))
         )
-        target_ms = 16 if fast_mode else 33
+        target_ms = 20 if fast_mode else 33
         if self._anim.isActive() and self._anim.interval() != target_ms:
             self._anim.setInterval(target_ms)
-        dt = 0.016 if fast_mode else 0.033
+        dt = 0.020 if fast_mode else 0.033
         self._t_wall += dt
         if self._wake_pulse > 0.0:
             self._wake_pulse = max(0.0, self._wake_pulse - dt / 0.55)
