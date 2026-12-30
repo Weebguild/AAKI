@@ -63,37 +63,9 @@ class AsciiDictationShader:
         self._font.setWeight(QFont.Weight.DemiBold)
 
     def trigger_paste(self, t_wall: float) -> None:
-        """Launch curved bone-white grain streaks peeling upward/outward from the orb."""
+        """Trigger a brief soft brightness bloom as PasteStreamOverlay carries grains to the box."""
         self._paste_time = t_wall
         self._particles.clear()
-        s = float(self.size)
-        cx = s * 0.5
-        cy = s * 0.5
-        orb_r = s * 0.31
-        for i in range(34):
-            # Bias slightly upward/outward like words releasing toward the text box.
-            ang = self._rng.uniform(-math.pi * 0.96, math.pi * 0.14) if i < 24 else self._rng.uniform(0.0, math.tau)
-            r0 = orb_r * self._rng.uniform(0.28, 0.92)
-            x0 = cx + math.cos(ang) * r0
-            y0 = cy + math.sin(ang) * r0
-            dist = orb_r * self._rng.uniform(0.75, 1.38)
-            x1 = cx + math.cos(ang) * (r0 + dist * 0.55) + self._rng.uniform(-s * 0.06, s * 0.06)
-            y1 = cy + math.sin(ang) * (r0 + dist * 0.55) - s * self._rng.uniform(0.05, 0.16)
-            mx = (x0 + x1) * 0.5 + self._rng.uniform(-s * 0.08, s * 0.08)
-            my = min(y0, y1) - s * self._rng.uniform(0.03, 0.11)
-            self._particles.append(
-                {
-                    "born": t_wall + self._rng.uniform(0.0, 0.14),
-                    "dur": self._rng.uniform(0.32, 0.52),
-                    "x0": x0,
-                    "y0": y0,
-                    "cx": mx,
-                    "cy": my,
-                    "x1": x1,
-                    "y1": y1,
-                    "size": self._rng.uniform(1.3, 2.3) * (s / 140.0),
-                }
-            )
 
     @staticmethod
     def _quad(p: dict[str, float], u: float) -> tuple[float, float]:

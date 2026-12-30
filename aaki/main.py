@@ -146,6 +146,12 @@ def main() -> int:
     screen_key = str(hk_cfg.get("voice_with_screen", "ctrl+shift+space"))
     dictate_key = str(hk_cfg.get("dictate", "ctrl+alt+space"))
 
+    def on_dictation_mode(active: bool) -> None:
+        if active:
+            paste_stream.capture_target()
+        if orb_ref:
+            orb_ref[0].dictation_changed.emit(active)
+
     def on_paste_stream(text: str) -> None:
         if orb_ref:
             orb_center = orb_ref[0].geometry().center()
@@ -158,7 +164,7 @@ def main() -> int:
         stop_live_if_active=lambda: engine.stop_session() if engine.active else None,
         on_return_to_live=lambda: engine.start_session(send_screen=False) if not engine.active else None,
         on_action_fx=on_action_fx,
-        on_mode_change=lambda active: orb_ref[0].dictation_changed.emit(active) if orb_ref else None,
+        on_mode_change=on_dictation_mode,
         on_paste_stream=on_paste_stream,
         ducker=ducker,
     )
