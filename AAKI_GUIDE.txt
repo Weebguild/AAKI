@@ -168,6 +168,10 @@
                      select/radio/checkbox/combobox, never auto-submits).
                      Toolbar popup shows live ON/OFF status + Fill / Undo buttons.
                      Local sandbox test form: http://127.0.0.1:47123/test-form
+  - Browser tabs:    "Switch to last tab" / "Switch to my YouTube tab" /
+                     "List my open tabs" (Zen/Firefox bridge v1.3+).
+  - Do Not Disturb:  "Turn on Do Not Disturb" / "Turn off Do Not Disturb" /
+                     "Toggle DND" / "Is Do Not Disturb on?" (native Win11).
   - Dictation/type:  Press Ctrl + Alt + Space OR say "Go into dictation mode" /
                      "Start transcribing" (dedicated gemini-2.5-flash —
                      separate quota from Gemini Live! Stops on ~1s silence or

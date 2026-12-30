@@ -525,3 +525,30 @@ def fill_active_form(mode: str = "fill", overwrite: bool = False) -> dict[str, A
         "skipped_labels": skipped_labels[:12],
         "note": "Filled matching empty fields only — never submitted. Say 'undo that form' to revert. Ask the user to review before submitting.",
     }
+
+
+def list_browser_tabs() -> dict[str, Any]:
+    """List open tabs in Zen/Firefox via the local extension bridge."""
+    start_bridge_server()
+    if not is_extension_connected():
+        return {"ok": False, "error": "Zen/Firefox extension is not connected."}
+    return _send_command("list_tabs")
+
+
+def switch_browser_tab(query: str = "last") -> dict[str, Any]:
+    """Switch to the last-used tab or a named/URL background tab in Zen/Firefox."""
+    start_bridge_server()
+    if not is_extension_connected():
+        # Clean Ctrl+Tab fallback for the active browser when requesting last tab.
+        q = (query or "last").strip().lower()
+        if q in ("", "last", "previous", "prev", "back"):
+            import ctypes
+
+            user32 = ctypes.windll.user32
+            user32.keybd_event(0x11, 0, 0, 0)  # Ctrl
+            user32.keybd_event(0x09, 0, 0, 0)  # Tab
+            user32.keybd_event(0x09, 0, 2, 0)
+            user32.keybd_event(0x11, 0, 2, 0)
+            return {"ok": True, "method": "ctrl_tab_fallback"}
+        return {"ok": False, "error": "Zen/Firefox extension is not connected."}
+    return _send_command("switch_tab", payload={"query": (query or "last").strip()})

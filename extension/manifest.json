@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "AAKI Form Filler Bridge",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Connects your open Zen / Firefox tabs to AAKI on localhost (127.0.0.1) for safe DOM form filling.",
   "browser_specific_settings": {
     "gecko": {

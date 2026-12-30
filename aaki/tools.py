@@ -355,6 +355,8 @@ class ToolExecutor:
             {"name": "profile", "description": "Manage local autofill profile.json (never stores passwords/OTPs/cards/IDs). action='set'|'get'|'summary'|'delete'; dotted keys ok (e.g. email, address.city, education.institution, links.github, custom.branch).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "key": {"type": "STRING"}, "value": {"type": "STRING"}}, "required": ["action"]}},
             {"name": "fill_form", "description": "Fill, inspect, or undo the active Zen/Firefox browser tab's form using profile.json via local DOM bridge (skips already-filled fields unless overwrite=true, never auto-submits or touches sensitive fields). mode='fill'|'inspect'|'undo'.", "parameters": {"type": "OBJECT", "properties": {"mode": {"type": "STRING"}, "overwrite": {"type": "BOOLEAN"}}}},
             {"name": "open_path", "description": "Open folder/project in focus on main screen (in_vscode=true for VS Code).", "parameters": {"type": "OBJECT", "properties": {"target": {"type": "STRING"}, "in_vscode": {"type": "BOOLEAN"}}, "required": ["target"]}},
+            {"name": "browser_tab", "description": "Zen/Firefox tabs: action='last'|'switch'|'list'; query=tab title or URL keyword for 'switch'.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "query": {"type": "STRING"}}, "required": ["action"]}},
+            {"name": "do_not_disturb", "description": "Windows Do Not Disturb: action='on'|'off'|'toggle'|'status'.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}}, "required": ["action"]}},
             {"name": "file_action", "description": "Explorer file concierge: action='latest'|'copy'|'cut'|'paste'|'move' on latest (or query-matched) entry in folder (default last opened or downloads). paste/move puts the copied/cut (or latest) item into destination folder.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "folder": {"type": "STRING"}, "destination": {"type": "STRING"}, "query": {"type": "STRING"}}, "required": ["action"]}},
             {"name": "search_files", "description": "Find files by name in folder.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "folder": {"type": "STRING"}}, "required": ["query"]}},
             {"name": "organize_downloads", "description": "Sort Downloads (dry_run=true previews).", "parameters": {"type": "OBJECT", "properties": {"dry_run": {"type": "BOOLEAN"}}}},
@@ -1509,3 +1511,55 @@ class ToolExecutor:
             return file_ops.copy_or_move_entry(src, dest_dir, move=should_move)
 
         return {"ok": False, "error": f"Unknown file_action: {action}"}
+
+    def _tool_browser_tab(self, action: str = "last", query: str = "") -> dict[str, Any]:
+        act = (action or "last").strip().lower()
+        if act in ("list", "show", "tabs"):
+            return form_bridge.list_browser_tabs()
+        if act in ("last", "previous", "prev", "back"):
+            return form_bridge.switch_browser_tab("last")
+        if act in ("switch", "open", "focus", "goto"):
+            return form_bridge.switch_browser_tab(query or "last")
+        return {"ok": False, "error": f"Unknown browser_tab action: {action}"}
+
+    def _tool_do_not_disturb(self, action: str = "status") -> dict[str, Any]:
+        from ctypes import wintypes
+
+        class _WNF(ctypes.Structure):
+            _fields_ = [("Data", wintypes.ULONG * 2)]
+
+        ntdll = ctypes.windll.ntdll
+        sn = _WNF((0xA3BF1C75, 0x0D83063E))  # WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED
+
+        def _read_dnd() -> int:
+            stamp = wintypes.ULONG(0)
+            buf = ctypes.create_string_buffer(16)
+            size = wintypes.ULONG(16)
+            hr = ntdll.NtQueryWnfStateData(ctypes.byref(sn), None, None, ctypes.byref(stamp), buf, ctypes.byref(size))
+            if hr != 0:
+                raise OSError(f"NtQueryWnfStateData failed: {hex(hr & 0xFFFFFFFF)}")
+            return int.from_bytes(buf.raw[:4], "little")
+
+        def _write_dnd(val: int) -> None:
+            data = ctypes.c_uint32(val)
+            hr = ntdll.NtUpdateWnfStateData(
+                ctypes.byref(sn), ctypes.byref(data), ctypes.sizeof(data), None, None, 0, 0
+            )
+            if hr != 0:
+                raise OSError(f"NtUpdateWnfStateData failed: {hex(hr & 0xFFFFFFFF)}")
+
+        cur = _read_dnd()
+        act = (action or "status").strip().lower()
+        if act in ("status", "check", "get"):
+            return {"ok": True, "enabled": cur != 0, "profile": cur}
+        if act in ("on", "enable", "start"):
+            _write_dnd(1)
+            return {"ok": True, "enabled": True}
+        if act in ("off", "disable", "stop"):
+            _write_dnd(0)
+            return {"ok": True, "enabled": False}
+        if act == "toggle":
+            nxt = 0 if cur != 0 else 1
+            _write_dnd(nxt)
+            return {"ok": True, "enabled": nxt != 0}
+        return {"ok": False, "error": f"Unknown do_not_disturb action: {action}"}
