@@ -21,6 +21,7 @@ dependencies = [
     "screen-brightness-control>=0.24.0",
     "windows-toasts>=1.4.0",
     "uiautomation>=2.0.20",
+    "onnxruntime>=1.20.0",
 ]
 
 [project.scripts]

@@ -31,6 +31,88 @@ _MODEL_NAME = "vosk-model-small-en-us-0.15"
 _MODEL_URL = f"https://alphacephei.com/vosk/models/{_MODEL_NAME}.zip"
 _MODELS_DIR = ROOT_DIR / ".models"
 _MODEL_DIR = _MODELS_DIR / _MODEL_NAME
+_MEL_ONNX = _MODELS_DIR / "melspectrogram.onnx"
+_EMB_ONNX = _MODELS_DIR / "embedding_model.onnx"
+_WAKE_ONNX = _MODELS_DIR / "aaki.onnx"
+
+
+class _OnnxWakeDetector:
+    """Zero-openwakeword-dependency ONNX runner for AAKI's custom aaki.onnx model.
+
+    Exact openWakeWord v0.5.1 streaming pipeline:
+      16 kHz int16 PCM (80 ms / 1280-sample steps, 480-sample context)
+        -> melspectrogram.onnx (spec / 10 + 2)
+        -> 76-frame rolling mel window -> embedding_model.onnx -> 96-dim vector
+        -> 16-frame rolling embedding window -> aaki.onnx -> score in [0, 1]
+    """
+
+    def __init__(self, models_dir: Path = _MODELS_DIR) -> None:
+        import onnxruntime as ort
+
+        mel_path = models_dir / "melspectrogram.onnx"
+        emb_path = models_dir / "embedding_model.onnx"
+        wake_path = models_dir / "aaki.onnx"
+        if not (mel_path.exists() and emb_path.exists() and wake_path.exists()):
+            raise FileNotFoundError("Missing melspectrogram/embedding/aaki ONNX files in .models/")
+
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 1
+        opts.inter_op_num_threads = 1
+        self._mel = ort.InferenceSession(str(mel_path), opts, providers=["CPUExecutionProvider"])
+        self._emb = ort.InferenceSession(str(emb_path), opts, providers=["CPUExecutionProvider"])
+        self._wake = ort.InferenceSession(str(wake_path), opts, providers=["CPUExecutionProvider"])
+        self._mel_in = self._mel.get_inputs()[0].name
+        self._emb_in = self._emb.get_inputs()[0].name
+        self._wake_in = self._wake.get_inputs()[0].name
+
+        self._raw_ctx = np.zeros(480, dtype=np.float32)  # 3 * 160 overlap
+        self._pending = np.zeros(0, dtype=np.float32)
+        self._mel_buf = np.zeros((76, 32), dtype=np.float32)
+        self._emb_buf = np.zeros((16, 96), dtype=np.float32)
+        self._steps = 0
+
+    def reset(self) -> None:
+        self._raw_ctx.fill(0.0)
+        self._pending = np.zeros(0, dtype=np.float32)
+        self._mel_buf.fill(0.0)
+        self._emb_buf.fill(0.0)
+        self._steps = 0
+
+    def feed_int16(self, pcm: np.ndarray) -> float:
+        """Feed mono 16 kHz int16 samples; returns peak wake score across completed 80 ms steps."""
+        if pcm is None or pcm.size == 0:
+            return 0.0
+        x = pcm[:, 0].astype(np.float32) if pcm.ndim > 1 else pcm.astype(np.float32)
+        buf = np.concatenate((self._pending, x)) if self._pending.size else x
+        best = 0.0
+        pos = 0
+        while buf.size - pos >= 1280:
+            chunk = buf[pos : pos + 1280]
+            pos += 1280
+            inp = np.concatenate((self._raw_ctx, chunk))[None, :]
+            self._raw_ctx = chunk[-480:].copy()
+            spec = self._mel.run(None, {self._mel_in: inp})[0]
+            spec = np.squeeze(spec)
+            if spec.ndim == 1:
+                spec = spec[None, :]
+            spec = spec / 10.0 + 2.0
+            n_m = spec.shape[0]
+            if n_m >= 76:
+                self._mel_buf[:] = spec[-76:]
+            else:
+                self._mel_buf[:-n_m] = self._mel_buf[n_m:]
+                self._mel_buf[-n_m:] = spec
+            emb = self._emb.run(None, {self._emb_in: self._mel_buf[None, :, :, None]})[0]
+            emb_vec = np.squeeze(emb).astype(np.float32)
+            self._emb_buf[:-1] = self._emb_buf[1:]
+            self._emb_buf[-1] = emb_vec
+            self._steps += 1
+            if self._steps >= 16:
+                score = float(self._wake.run(None, {self._wake_in: self._emb_buf[None, :, :]})[0].ravel()[0])
+                if score > best:
+                    best = score
+        self._pending = buf[pos:].copy()
+        return best
 
 
 def _ensure_model() -> Path | None:
@@ -286,10 +368,18 @@ class WakeWordListener:
             log.warning("Vosk initialization failed: %s", exc)
             return
 
+        onnx_detector: _OnnxWakeDetector | None = None
+        try:
+            onnx_detector = _OnnxWakeDetector(_MODELS_DIR)
+            log.info("Custom ONNX wake-word model loaded (aaki.onnx active; Vosk handles offline commands).")
+        except Exception as exc:
+            log.info("ONNX wake model not active (%s); using Vosk wake-word matching.", exc)
+
         log.info(
-            "Wake-word listener ready for: %s (ignore_speaker_audio=%s)",
+            "Wake-word listener ready for: %s (ignore_speaker_audio=%s, onnx=%s)",
             ", ".join(self._aliases),
             self._ignore_speaker_audio,
+            onnx_detector is not None,
         )
         block = int(self._sample_rate * 0.1)  # 100 ms chunks = fewer wakeups = lower battery
         base_rms_threshold = 240.0  # minimum int16 RMS gate in quiet rooms
@@ -310,6 +400,8 @@ class WakeWordListener:
 
                 # Fresh recognizer + brief post-session cooldown so closing audio never re-wakes AAKI
                 rec.Reset()
+                if onnx_detector is not None:
+                    onnx_detector.reset()
                 self._cooldown_until = max(self._cooldown_until, time.monotonic() + 2.0)
 
                 try:
@@ -332,6 +424,8 @@ class WakeWordListener:
                                     speech_streak = 0
                                     hang_until = 0.0
                                     rec.Reset()
+                                    if onnx_detector is not None:
+                                        onnx_detector.reset()
                                     continue
                             arr = data[:, 0].astype(np.float32)
                             if not arr.size:
@@ -355,6 +449,17 @@ class WakeWordListener:
                                 speech_streak = 0
                             if now > hang_until:
                                 continue
+                            # Primary custom ONNX wake-word check (tuned to user's real voice!)
+                            if onnx_detector is not None:
+                                onnx_score = onnx_detector.feed_int16(data)
+                                onnx_thr = 0.86 if noisy_room else 0.78
+                                if onnx_score >= onnx_thr:
+                                    rec.Reset()
+                                    onnx_detector.reset()
+                                    self._cooldown_until = now + 3.5
+                                    log.info("ONNX wake word detected: aaki (score=%.3f, noise=%.0f)", onnx_score, noise_floor)
+                                    self._on_wake()
+                                    continue
                             pcm = data.tobytes()
                             if rec.AcceptWaveform(pcm):
                                 res = json.loads(rec.Result())
@@ -364,19 +469,22 @@ class WakeWordListener:
                                 cmd = self._match_offline_command(text, res_words)
                                 if cmd and self._on_offline_command:
                                     rec.Reset()
+                                    if onnx_detector is not None:
+                                        onnx_detector.reset()
                                     self._cooldown_until = now + 1.8
                                     log.info("Offline command detected: %r -> %s (0 tokens)", text, cmd)
                                     self._on_offline_command(cmd)
                                     continue
-                                # Confidence-gated wake word check (adapts tighter in noisy rooms)
-                                ok, conf = self._matches(text, res_words, noisy_room=noisy_room)
-                                if ok:
-                                    rec.Reset()
-                                    self._cooldown_until = now + 3.5
-                                    log.info("Wake word detected: %r (conf=%.2f, noise=%.0f)", text, conf, noise_floor)
-                                    self._on_wake()
-                                elif text and any(w != "[unk]" for w in text.split()):
-                                    log.info("Ignored low-confidence wake guess: %r (conf=%.2f, noise=%.0f)", text, conf, noise_floor)
+                                # Vosk wake fallback only when custom ONNX model isn't loaded
+                                if onnx_detector is None:
+                                    ok, conf = self._matches(text, res_words, noisy_room=noisy_room)
+                                    if ok:
+                                        rec.Reset()
+                                        self._cooldown_until = now + 3.5
+                                        log.info("Wake word detected: %r (conf=%.2f, noise=%.0f)", text, conf, noise_floor)
+                                        self._on_wake()
+                                    elif text and any(w != "[unk]" for w in text.split()):
+                                        log.info("Ignored low-confidence wake guess: %r (conf=%.2f, noise=%.0f)", text, conf, noise_floor)
                 except Exception as exc:
                     log.warning("Wake-word stream error: %s", exc)
                     time.sleep(1.0)
