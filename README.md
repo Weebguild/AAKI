@@ -111,6 +111,7 @@ Procedural HiDPI shaders in pure NumPy—no videos, no image sequences, silky-sm
 ```text
 aaki/
   main.py            App entry point (orb, hotkeys, live engine, wake word, reminders)
+  tray_launcher.py   Permanent lightweight system tray launcher (Turn On/Off anytime)
   orb.py             Frameless transparent orb UI & 30/60 FPS animation clock
   orb_shader.py      7-state liquid-chrome oil-slick shader
   vision_shader.py   Fluid alien magnetic-lens Vision Mode shader
