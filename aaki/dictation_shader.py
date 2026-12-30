@@ -92,11 +92,11 @@ class AsciiDictationShader:
         if paste_age is None:
             paste_age = t_wall - self._paste_time
 
-        # Smooth density envelope: full in listening, calm low shimmer in thinking, gentle bloom on paste.
+        # Smooth density envelope: bright full orb in listening, compact swirling core in thinking.
         if thinking:
-            env = 0.44 + 0.06 * math.sin(t_wall * 3.2)
+            env = 0.56 + 0.08 * math.sin(t_wall * 3.8)
         else:
-            env = 0.78 + 0.22 * lv_in
+            env = 0.88 + 0.16 * lv_in
         paste_bloom = max(0.0, 1.0 - paste_age / 0.24) if 0.0 <= paste_age < 0.24 else 0.0
 
         self._buf.fill(Qt.GlobalColor.transparent)
@@ -106,7 +106,7 @@ class AsciiDictationShader:
 
         # Organic breathing contour path matching idle orb fluidity.
         path = QPainterPath()
-        wobble_amp = (0.042 + 0.038 * lv_in) if not thinking else 0.022
+        wobble_amp = (0.044 + 0.040 * lv_in) if not thinking else 0.018
         steps = 56
         for i in range(steps + 1):
             ang = (i / steps) * math.tau
@@ -124,16 +124,15 @@ class AsciiDictationShader:
                 path.lineTo(x, y)
         path.closeSubpath()
 
-        # Soft matte obsidian aura backing (#0b0b0b) — NO hard outline stroke so the glyphs
-        # themselves form the living spherical silhouette (matching GlyphMound).
-        halo = QRadialGradient(cx, cy, base_r * 1.32)
-        halo.setColorAt(0.0, QColor(10, 10, 12, 240))
-        halo.setColorAt(0.62, QColor(10, 10, 12, 195))
-        halo.setColorAt(0.84, QColor(244, 244, 244, int(14 + 34 * paste_bloom)))
+        # Deep obsidian backing + soft bright white halo so glyphs POP on dark & low-contrast windows.
+        halo = QRadialGradient(cx, cy, base_r * 1.34)
+        halo.setColorAt(0.0, QColor(5, 5, 7, 250))
+        halo.setColorAt(0.64, QColor(6, 6, 9, 224))
+        halo.setColorAt(0.84, QColor(255, 255, 255, int(28 + 44 * paste_bloom + (18 if not thinking else 0))))
         halo.setColorAt(1.0, QColor(0, 0, 0, 0))
         p.setBrush(halo)
         p.setPen(Qt.PenStyle.NoPen)
-        p.drawEllipse(QPointF(cx, cy), base_r * 1.32, base_r * 1.32)
+        p.drawEllipse(QPointF(cx, cy), base_r * 1.34, base_r * 1.34)
 
         # Shimmering 4-tier ASCII glyph field inside & gently escaping the contour.
         p.setFont(self._font)
@@ -174,12 +173,17 @@ class AsciiDictationShader:
                     alpha = int(255 * (0.28 * env + 0.25 * paste_bloom))
                 else:
                     # Core-to-edge density shaped like a glowing spherical grain mound.
-                    radial = _clamp01((margin / max(0.35, edge_r)) ** 0.85)
-                    glv = _clamp01((radial * 0.78 + (0.5 + 0.5 * wave) * 0.34) * env + paste_bloom * 0.28)
-                    if n < 0.14 * (1.0 - glv) and radial < 0.55:
+                    radial = _clamp01((margin / max(0.35, edge_r)) ** 0.78)
+                    if thinking:
+                        # Subtle rotating orbital sheen makes thinking clearly distinct from listening.
+                        orbit = 0.5 + 0.5 * math.cos(ang - t_wall * 3.8)
+                        glv = _clamp01((radial * 0.62 + orbit * 0.42 + (0.5 + 0.5 * wave) * 0.18) * env + paste_bloom * 0.25)
+                    else:
+                        glv = _clamp01((radial * 0.84 + (0.5 + 0.5 * wave) * 0.34) * env + paste_bloom * 0.30)
+                    if n < 0.12 * (1.0 - glv) and radial < 0.50:
                         continue
-                    glv = _clamp01(glv * (0.78 + 0.34 * n))
-                    alpha = int(255 * min(1.0, (0.24 + 0.76 * glv) * (0.72 + 0.28 * env)))
+                    glv = _clamp01(glv * (0.82 + 0.30 * n))
+                    alpha = int(255 * min(1.0, (0.42 + 0.58 * glv) * (0.84 + 0.16 * env)))
 
                 if alpha < 18:
                     continue
@@ -188,11 +192,18 @@ class AsciiDictationShader:
                     self._chars[key] = _pick_char(glv, n)
                 ch = self._chars[key]
 
-                # Poppy bone-white (#FFFFFF core, #F4F4F0 edge) matching approved stream preview.
-                if glv > 0.66:
-                    p.setPen(QColor(255, 255, 255, min(255, int(alpha * 1.12))))
+                # Listening: crisp poppy pure white (#FFFFFF).
+                # Thinking: subtly cooler pearl-silver (#DCE4F0) with a bright white orbiting highlight.
+                if thinking:
+                    orbit = 0.5 + 0.5 * math.cos(ang - t_wall * 3.8)
+                    if orbit > 0.78:
+                        p.setPen(QColor(255, 255, 255, min(255, int(alpha * 1.15))))
+                    else:
+                        p.setPen(QColor(214, 224, 238, int(alpha * 0.92)))
+                elif glv > 0.58:
+                    p.setPen(QColor(255, 255, 255, min(255, int(alpha * 1.18))))
                 else:
-                    p.setPen(QColor(244, 244, 240, alpha))
+                    p.setPen(QColor(246, 246, 242, alpha))
                 p.drawText(QPointF(gx - fm.horizontalAdvance(ch) * 0.5, gy + ascent_off), ch)
 
         # Curved particle peel-off streaks after paste.
@@ -235,7 +246,7 @@ class AsciiDictationShader:
         out = QPainter(self._buf)
         out.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         out.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
-        out.setOpacity(0.46 + 0.24 * paste_bloom)
+        out.setOpacity(0.68 + 0.28 * paste_bloom)
         out.drawImage(self._buf.rect(), self._glow)
         out.end()
         return self._buf
