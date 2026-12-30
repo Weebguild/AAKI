@@ -1,12 +1,9 @@
-"""Silky frameless click-through ASCII letter stream from AAKI's orb into the text box.
+"""Compact, silky 60 FPS orb-side shimmer-to-text ribbon for AAKI dictation.
 
-Key smoothness upgrades:
-  - Tight bounding-box overlay enclosing only (orb -> text box) + 110 px padding
-    instead of repainting a full 1920x1080 layered window every frame.
-  - Captures the target caret/box right when dictation starts (before the mouse drifts).
-  - Single pre-rendered soft glow sprite (zero per-frame QLinearGradient churn).
-  - Mixes real characters from the pasted text with smooth cubic-eased Bézier grain
-    streaks on a continuous perf_counter() clock with zero flight jitter.
+Replaces the cross-screen flying overlay with a tight (~260x56 px) frameless,
+click-through obsidian-and-bone-white ribbon anchored 10 px beside the orb.
+Words resolve left-to-right from soft shimmering dust into crisp #f4f4f4 text,
+hold briefly, and dissolve smoothly at 0% CPU when hidden.
 """
 
 from __future__ import annotations
@@ -15,69 +12,11 @@ import ctypes
 import random
 import sys
 import time
-from ctypes import wintypes
 from typing import Any
 
-from PySide6.QtCore import QPoint, QPointF, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QApplication, QWidget
-
-
-class _RECT(ctypes.Structure):
-    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
-
-
-class _POINT(ctypes.Structure):
-    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
-
-
-class _GUITHREADINFO(ctypes.Structure):
-    _fields_ = [
-        ("cbSize", wintypes.DWORD),
-        ("flags", wintypes.DWORD),
-        ("hwndActive", wintypes.HWND),
-        ("hwndFocus", wintypes.HWND),
-        ("hwndCapture", wintypes.HWND),
-        ("hwndMenuOwner", wintypes.HWND),
-        ("hwndMoveSize", wintypes.HWND),
-        ("hwndCaret", wintypes.HWND),
-        ("rcCaret", _RECT),
-    ]
-
-
-def get_target_point_px() -> tuple[int, int]:
-    """Return physical screen coords of the active text caret or best focus point."""
-    if sys.platform != "win32":
-        scr = QApplication.primaryScreen()
-        pos = scr.geometry().center() if scr else QPoint(640, 360)
-        return pos.x(), pos.y()
-
-    user32 = ctypes.windll.user32
-    hwnd = user32.GetForegroundWindow()
-    if hwnd:
-        tid = user32.GetWindowThreadProcessId(hwnd, None)
-        gti = _GUITHREADINFO()
-        gti.cbSize = ctypes.sizeof(_GUITHREADINFO)
-        if tid and user32.GetGUIThreadInfo(tid, ctypes.byref(gti)) and gti.hwndCaret:
-            rc = gti.rcCaret
-            if (rc.right - rc.left) >= 0 and (rc.bottom - rc.top) > 0:
-                pt = _POINT(rc.left, (rc.top + rc.bottom) // 2)
-                if user32.ClientToScreen(gti.hwndCaret, ctypes.byref(pt)):
-                    return int(pt.x), int(pt.y)
-
-        # Fallback for Electron/Chromium/VS Code: prefer mouse cursor if inside the window
-        # (captured right when dictation starts, when the user just clicked into the box).
-        wr = _RECT()
-        if user32.GetWindowRect(hwnd, ctypes.byref(wr)):
-            cur = _POINT()
-            if user32.GetCursorPos(ctypes.byref(cur)):
-                if wr.left <= cur.x <= wr.right and wr.top <= cur.y <= wr.bottom:
-                    return int(cur.x), int(cur.y)
-            return int((wr.left + wr.right) * 0.5), int(wr.top + (wr.bottom - wr.top) * 0.65)
-
-    cur = _POINT()
-    user32.GetCursorPos(ctypes.byref(cur))
-    return int(cur.x), int(cur.y)
 
 
 def _apply_clickthrough(hwnd: int) -> None:
@@ -97,15 +36,15 @@ def _apply_clickthrough(hwnd: int) -> None:
     )
 
 
-def _make_glow_sprite(size: int = 24) -> QPixmap:
+def _make_glow_sprite(size: int = 16) -> QPixmap:
     pm = QPixmap(size, size)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     c = size * 0.5
     grad = QRadialGradient(c, c, c)
-    grad.setColorAt(0.0, QColor(244, 244, 244, 210))
-    grad.setColorAt(0.28, QColor(244, 244, 244, 110))
+    grad.setColorAt(0.0, QColor(244, 244, 244, 215))
+    grad.setColorAt(0.32, QColor(244, 244, 244, 95))
     grad.setColorAt(1.0, QColor(244, 244, 244, 0))
     p.setBrush(grad)
     p.setPen(Qt.PenStyle.NoPen)
@@ -114,8 +53,17 @@ def _make_glow_sprite(size: int = 24) -> QPixmap:
     return pm
 
 
+def _clamp01(v: float) -> float:
+    return 0.0 if v < 0.0 else (1.0 if v > 1.0 else v)
+
+
+def _smooth(v: float) -> float:
+    x = _clamp01(v)
+    return x * x * (3.0 - 2.0 * x)
+
+
 class PasteStreamOverlay(QWidget):
-    """Tight bounding-box click-through overlay streaming ASCII letters orb -> text box."""
+    """Frameless 260x56 click-through ribbon showing shimmering words resolve beside the orb."""
 
     stream_requested = Signal(QPoint, str)
 
@@ -131,24 +79,23 @@ class PasteStreamOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
 
-        self._particles: list[dict[str, Any]] = []
-        self._saved_target_px: tuple[int, int] | None = None
+        self._font = QFont("Segoe UI")
+        self._font.setPixelSize(13)
+        self._font.setWeight(QFont.Weight.Medium)
+        self._glow = _make_glow_sprite(14)
         self._rng = random.Random()
-        self._glow = _make_glow_sprite(22)
-        self._font = QFont("Consolas")
-        self._font.setStyleHint(QFont.StyleHint.Monospace)
-        self._font.setPixelSize(11)
-        self._font.setWeight(QFont.Weight.DemiBold)
+
+        self._words: list[dict[str, Any]] = []
+        self._grains: list[dict[str, float]] = []
+        self._t0 = 0.0
+        self._total_dur = 2.0
+        self._ribbon_w = 240
+        self._ribbon_h = 46
 
         self._anim = QTimer(self)
         self._anim.setInterval(16)
         self._anim.timeout.connect(self._tick)
-
         self.stream_requested.connect(self._launch)
-
-    def capture_target(self) -> None:
-        """Snapshot the focused text box location right when dictation begins."""
-        self._saved_target_px = get_target_point_px()
 
     def _screen_for(self, pt: QPoint) -> Any:
         for scr in QApplication.screens():
@@ -156,155 +103,190 @@ class PasteStreamOverlay(QWidget):
                 return scr
         return QApplication.primaryScreen()
 
+    def _fit_words(self, text: str, max_px: float) -> list[str]:
+        from PySide6.QtGui import QFontMetricsF
+
+        fm = QFontMetricsF(self._font)
+        raw = (text or "").strip().split()
+        if not raw:
+            return []
+        picked: list[str] = []
+        space_w = fm.horizontalAdvance(" ")
+        used = 0.0
+        for i, wd in enumerate(raw):
+            ww = fm.horizontalAdvance(wd)
+            need = ww if not picked else used + space_w + ww
+            if need > max_px and picked:
+                picked[-1] = picked[-1].rstrip(",.;:") + "…"
+                break
+            picked.append(wd)
+            used = need
+            if i >= 6 and len(raw) > i + 1:
+                picked[-1] = picked[-1].rstrip(",.;:") + "…"
+                break
+        return picked
+
     def _launch(self, orb_global_center: QPoint, text: str) -> None:
+        from PySide6.QtGui import QFontMetricsF
+
         scr = self._screen_for(orb_global_center)
         if not scr:
             return
         geo = scr.geometry()
-        dpr = max(1.0, float(scr.devicePixelRatio()))
 
-        tx_px, ty_px = self._saved_target_px or get_target_point_px()
-        self._saved_target_px = None
-        tx_global = tx_px / dpr
-        ty_global = ty_px / dpr
-        if not geo.contains(QPoint(int(tx_global), int(ty_global))):
-            tx_global = orb_global_center.x() - 220
-            ty_global = orb_global_center.y() - 70
+        words = self._fit_words(text, 224.0)
+        if not words:
+            return
 
-        sx_g = float(orb_global_center.x())
-        sy_g = float(orb_global_center.y())
+        fm = QFontMetricsF(self._font)
+        pad_x = 16.0
+        space_w = fm.horizontalAdvance(" ")
+        cur_x = pad_x
+        word_items: list[dict[str, Any]] = []
+        for i, wd in enumerate(words):
+            ww = fm.horizontalAdvance(wd)
+            word_items.append(
+                {
+                    "text": wd,
+                    "x": cur_x,
+                    "w": ww,
+                    "start": 0.04 + i * 0.068,
+                }
+            )
+            cur_x += ww + space_w
 
-        # Tight bounding box enclosing only orb -> target + generous arc padding (4-10x faster than full screen!)
-        pad = 120
-        bx0 = max(geo.left(), int(min(sx_g, tx_global)) - pad)
-        by0 = max(geo.top(), int(min(sy_g, ty_global)) - pad)
-        bx1 = min(geo.right(), int(max(sx_g, tx_global)) + pad)
-        by1 = min(geo.bottom(), int(max(sy_g, ty_global)) + pad)
-        bbox = QRect(bx0, by0, max(120, bx1 - bx0), max(120, by1 - by0))
-        self.setGeometry(bbox)
+        rw = int(max(92.0, min(268.0, cur_x - space_w + pad_x)))
+        rh = 44
+        self._ribbon_w = rw
+        self._ribbon_h = rh
 
-        sx0 = sx_g - bbox.left()
-        sy0 = sy_g - bbox.top()
-        tx0 = tx_global - bbox.left()
-        ty0 = ty_global - bbox.top()
+        # Anchor cleanly beside the orb (flip side automatically near screen edges).
+        gap = 38  # orb radius (~31) + clean margin
+        open_left = orb_global_center.x() >= geo.center().x()
+        if open_left:
+            rx = orb_global_center.x() - gap - rw
+        else:
+            rx = orb_global_center.x() + gap
+        rx = max(geo.left() + 8, min(geo.right() - rw - 8, rx))
+        ry = max(geo.top() + 8, min(geo.bottom() - rh - 8, orb_global_center.y() - rh // 2))
+        self.setGeometry(QRect(rx, ry, rw, rh))
 
-        # Pull clean visible letters from the pasted text to float along the smooth arc.
-        letters = [ch for ch in (text or "") if ch.isalnum()]
-        n_total = min(44, max(24, 18 + len((text or "").split()) * 2))
-        spread_w = min(180.0, max(48.0, len(text or "") * 3.0))
+        # Build subtle local shimmer grains starting from the orb-facing edge into each word.
+        src_edge_x = float(rw - 4) if open_left else 4.0
+        self._grains.clear()
+        for wi in word_items:
+            for _ in range(5):
+                tx = wi["x"] + self._rng.uniform(0.0, wi["w"])
+                ty = rh * 0.5 + self._rng.uniform(-7.0, 7.0)
+                sx = src_edge_x if abs(tx - src_edge_x) < 110 else (tx - (18.0 if not open_left else -18.0))
+                sy = rh * 0.5 + self._rng.uniform(-10.0, 10.0)
+                self._grains.append(
+                    {
+                        "born": wi["start"] - 0.03 + self._rng.uniform(0.0, 0.11),
+                        "dur": self._rng.uniform(0.24, 0.36),
+                        "x0": sx,
+                        "y0": sy,
+                        "x1": tx,
+                        "y1": ty,
+                        "sz": self._rng.uniform(1.6, 2.6),
+                    }
+                )
 
-        # Show & realize the layered HWND BEFORE stamping t=0 so Windows DWM setup
-        # never swallows the first 200-350 ms and makes particles jump midway!
+        self._words = word_items
+        last_start = word_items[-1]["start"]
+        self._clear_at = last_start + 1.30
+        self._total_dur = self._clear_at + len(word_items) * 0.025 + 0.42
+
         if not self.isVisible():
-            self._particles.clear()
             self.show()
             _apply_clickthrough(int(self.winId()))
             QApplication.processEvents()
 
-        now = time.perf_counter()
-        self._particles.clear()
-        for i in range(n_total):
-            frac = i / max(1, n_total - 1)
-            sx = sx0 + self._rng.uniform(-16.0, 16.0)
-            sy = sy0 + self._rng.uniform(-14.0, 14.0)
-            ex = tx0 + (frac - 0.15) * spread_w * 0.62 + self._rng.uniform(-8.0, 8.0)
-            ey = ty0 + self._rng.uniform(-6.0, 6.0)
-            # Graceful smooth arch connecting orb -> text box.
-            cx = (sx + ex) * 0.5 + self._rng.uniform(-22.0, 22.0)
-            cy = min(sy, ey) - self._rng.uniform(42.0, 96.0)
-            ch = letters[i % len(letters)] if (letters and i % 3 == 0) else ""
-            self._particles.append(
-                {
-                    "born": now + frac * 0.28,
-                    "dur": self._rng.uniform(0.72, 0.94),
-                    "x0": sx,
-                    "y0": sy,
-                    "cx": cx,
-                    "cy": cy,
-                    "x1": ex,
-                    "y1": ey,
-                    "size": self._rng.uniform(2.2, 3.2),
-                    "char": ch,
-                }
-            )
-
+        self._t0 = time.perf_counter()
         if not self._anim.isActive():
             self._anim.start()
         self.update()
 
-    @staticmethod
-    def _quad(pt: dict[str, Any], u: float) -> tuple[float, float]:
-        # Smooth cubic ease-in-out along the Bézier curve.
-        q = 4.0 * u * u * u if u < 0.5 else 1.0 - ((-2.0 * u + 2.0) ** 3) * 0.5
-        a = 1.0 - q
-        return (
-            a * a * pt["x0"] + 2.0 * a * q * pt["cx"] + q * q * pt["x1"],
-            a * a * pt["y0"] + 2.0 * a * q * pt["cy"] + q * q * pt["y1"],
-        )
-
     def _tick(self) -> None:
-        now = time.perf_counter()
-        alive = [pt for pt in self._particles if (now - pt["born"]) <= pt["dur"] + 0.26]
-        self._particles = alive
-        if not alive:
+        if (time.perf_counter() - self._t0) >= self._total_dur:
+            self._words.clear()
+            self._grains.clear()
             self._anim.stop()
             self.hide()  # 0% CPU when idle
             return
         self.update()
 
     def paintEvent(self, event: Any) -> None:
-        if not self._particles:
+        if not self._words:
             return
-        now = time.perf_counter()
+        t = time.perf_counter() - self._t0
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
-        p.setFont(self._font)
-        glow_half = self._glow.width() * 0.5
 
-        for pt in self._particles:
-            age = now - pt["born"]
+        # Smooth ribbon envelope fade in/out.
+        env_in = _smooth(t / 0.16)
+        env_out = 1.0 - _smooth((t - (self._total_dur - 0.30)) / 0.30)
+        env = env_in * env_out
+        if env <= 0.01:
+            return
+
+        # Sleek matte obsidian pill (#0b0b0c) with whisper-thin hairline border.
+        rect = QRectF(0.75, 0.75, self._ribbon_w - 1.5, self._ribbon_h - 1.5)
+        path = QPainterPath()
+        path.addRoundedRect(rect, 14.0, 14.0)
+        p.setBrush(QColor(11, 11, 13, int(218 * env)))
+        p.setPen(QPen(QColor(244, 244, 244, int(36 * env)), 1.0))
+        p.drawPath(path)
+
+        # Shimmering bone-white dust grains resolving into each word.
+        glow_half = self._glow.width() * 0.5
+        for g in self._grains:
+            age = t - g["born"]
             if age < 0.0:
                 continue
-            dur = pt["dur"]
-            u = age / dur
-            # Smooth fade-in on launch (0.08 s) + soft dissolve at the text box (0.26 s).
-            if u < 0.14:
-                fade = u / 0.14
-            elif u <= 1.0:
-                fade = 1.0
+            u = age / g["dur"]
+            if u > 1.25:
+                continue
+            q = _smooth(min(1.0, u))
+            fade = (1.0 if u <= 1.0 else max(0.0, 1.0 - (u - 1.0) / 0.25)) * env
+            gx = g["x0"] + (g["x1"] - g["x0"]) * q
+            gy = g["y0"] + (g["y1"] - g["y0"]) * q
+            p.setOpacity(0.50 * fade)
+            p.drawPixmap(QPointF(gx - glow_half, gy - glow_half), self._glow)
+            p.setOpacity(1.0)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(244, 244, 244, int(235 * fade)))
+            sz = g["sz"]
+            p.drawRect(int(round(gx - sz * 0.5)), int(round(gy - sz * 0.5)), max(1, int(round(sz))), max(1, int(round(sz))))
+
+        # Word-by-word soft ghost-blur -> crisp #f4f4f4 resolve.
+        p.setFont(self._font)
+        fm = p.fontMetrics()
+        base_y = (self._ribbon_h + fm.ascent() - fm.descent()) * 0.5
+
+        for i, wi in enumerate(self._words):
+            if t < wi["start"]:
+                continue
+            if t >= self._clear_at:
+                c = _clamp01((t - self._clear_at - i * 0.024) / 0.34)
+                op = (1.0 - _smooth(c)) * env
+                lift = -3.0 * _smooth(c)
+                spread = 2.4 * c
             else:
-                fade = max(0.0, 1.0 - (age - dur) / 0.26)
-            if fade <= 0.01:
+                r = _smooth((t - wi["start"]) / 0.34)
+                op = (0.18 + 0.82 * r) * env
+                lift = 2.2 * (1.0 - r)
+                spread = 2.6 * (1.0 - r)
+            if op <= 0.01:
                 continue
 
-            x, y = self._quad(pt, min(1.0, u))
-            sz = pt["size"]
-
-            # Clean trailing motion ribbon during flight (smooth continuous stream).
-            if 0.04 < u < 0.99:
-                bx, by = self._quad(pt, max(0.0, u - 0.16))
-                grad = QLinearGradient(bx, by, x, y)
-                grad.setColorAt(0.0, QColor(244, 244, 244, 0))
-                grad.setColorAt(1.0, QColor(244, 244, 244, int(135 * fade)))
-                p.setPen(QPen(grad, sz * 0.72, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                p.drawLine(QPointF(bx, by), QPointF(x, y))
-
-            # Pre-rendered soft glow sprite (zero allocations!).
-            p.setOpacity(0.55 * fade)
-            p.drawPixmap(QPointF(x - glow_half, y - glow_half), self._glow)
-            p.setOpacity(1.0)
-
-            ch = pt["char"]
-            if ch:
-                p.setPen(QColor(244, 244, 244, int(245 * fade)))
-                p.drawText(QPointF(x - 3.5, y + 4.0), ch)
-            else:
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(244, 244, 244, int(245 * fade)))
-                p.drawRect(
-                    int(round(x - sz * 0.5)),
-                    int(round(y - sz * 0.5)),
-                    max(2, int(round(sz))),
-                    max(2, int(round(sz))),
-                )
+            x = wi["x"]
+            y = base_y + lift
+            # Subtle horizontal ghost-blur while resolving/dissolving (ultra-fast, silky 60 FPS).
+            if spread > 0.25:
+                p.setPen(QColor(244, 244, 244, int(68 * op)))
+                p.drawText(QPointF(x - spread, y), wi["text"])
+                p.drawText(QPointF(x + spread, y), wi["text"])
+            p.setPen(QColor(244, 244, 244, int(246 * op)))
+            p.drawText(QPointF(x, y), wi["text"])

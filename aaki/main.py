@@ -147,8 +147,6 @@ def main() -> int:
     dictate_key = str(hk_cfg.get("dictate", "ctrl+alt+space"))
 
     def on_dictation_mode(active: bool) -> None:
-        if active:
-            paste_stream.capture_target()
         if orb_ref:
             orb_ref[0].dictation_changed.emit(active)
 
