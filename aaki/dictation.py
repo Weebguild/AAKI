@@ -252,7 +252,6 @@ class DictationEngine:
         on_return_to_live: Callable[[], None] | None = None,
         on_action_fx: Callable[[str], None] | None = None,
         on_mode_change: Callable[[bool], None] | None = None,
-        on_paste_stream: Callable[[str], None] | None = None,
         ducker: object | None = None,
     ) -> None:
         self._on_state = on_state
@@ -262,7 +261,6 @@ class DictationEngine:
         self._on_return_to_live = on_return_to_live
         self._on_action_fx = on_action_fx
         self._on_mode_change = on_mode_change
-        self._on_paste_stream = on_paste_stream
         self._ducker = ducker
         self._return_to_live = False
         self._press_enter = False
@@ -561,8 +559,6 @@ class DictationEngine:
         text = _apply_chat_polish(text, app_mode)
         text, auto_send = _split_send_command(text)
         should_send = self._press_enter or auto_send
-        if self._on_paste_stream:
-            self._on_paste_stream(text)
         _paste_preserving_clipboard(text, press_enter=should_send)
         self._on_done_chime()
         if self._on_action_fx:
