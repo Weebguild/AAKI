@@ -16,6 +16,7 @@ from aaki.dictation import DictationEngine
 from aaki.form_bridge import start_bridge_server
 from aaki.hotkeys import GlobalHotkeyListener
 from aaki.orb import OrbWidget
+from aaki.paste_stream import PasteStreamOverlay
 from aaki.reminders import ReminderManager
 from aaki.tools import TimerManager
 from aaki.voice_live import GeminiLiveEngine
@@ -62,6 +63,7 @@ def main() -> int:
     app.setQuitOnLastWindowClosed(False)
 
     orb_ref: list[OrbWidget] = []
+    paste_stream = PasteStreamOverlay()
 
     def on_timer_done(label: str) -> None:
         if orb_ref:
@@ -144,6 +146,11 @@ def main() -> int:
     screen_key = str(hk_cfg.get("voice_with_screen", "ctrl+shift+space"))
     dictate_key = str(hk_cfg.get("dictate", "ctrl+alt+space"))
 
+    def on_paste_stream(text: str) -> None:
+        if orb_ref:
+            orb_center = orb_ref[0].geometry().center()
+            paste_stream.stream_requested.emit(orb_center, text)
+
     dictation = DictationEngine(
         on_state=on_state,
         on_level=on_level,
@@ -152,6 +159,7 @@ def main() -> int:
         on_return_to_live=lambda: engine.start_session(send_screen=False) if not engine.active else None,
         on_action_fx=on_action_fx,
         on_mode_change=lambda active: orb_ref[0].dictation_changed.emit(active) if orb_ref else None,
+        on_paste_stream=on_paste_stream,
         ducker=ducker,
     )
 
