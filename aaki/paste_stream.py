@@ -188,27 +188,35 @@ class PasteStreamOverlay(QWidget):
         tx0 = tx_global - bbox.left()
         ty0 = ty_global - bbox.top()
 
-        # Pull a few clean visible letters from the pasted text to float alongside the grains.
+        # Pull clean visible letters from the pasted text to float along the smooth arc.
         letters = [ch for ch in (text or "") if ch.isalnum()]
-        n_total = min(38, max(20, 14 + len((text or "").split()) * 2))
-        spread_w = min(180.0, max(44.0, len(text or "") * 3.0))
-        now = time.perf_counter()
+        n_total = min(44, max(24, 18 + len((text or "").split()) * 2))
+        spread_w = min(180.0, max(48.0, len(text or "") * 3.0))
 
+        # Show & realize the layered HWND BEFORE stamping t=0 so Windows DWM setup
+        # never swallows the first 200-350 ms and makes particles jump midway!
+        if not self.isVisible():
+            self._particles.clear()
+            self.show()
+            _apply_clickthrough(int(self.winId()))
+            QApplication.processEvents()
+
+        now = time.perf_counter()
         self._particles.clear()
         for i in range(n_total):
             frac = i / max(1, n_total - 1)
-            sx = sx0 + self._rng.uniform(-18.0, 18.0)
-            sy = sy0 + self._rng.uniform(-16.0, 16.0)
-            ex = tx0 + (frac - 0.15) * spread_w * 0.62 + self._rng.uniform(-10.0, 10.0)
-            ey = ty0 + self._rng.uniform(-8.0, 8.0)
+            sx = sx0 + self._rng.uniform(-16.0, 16.0)
+            sy = sy0 + self._rng.uniform(-14.0, 14.0)
+            ex = tx0 + (frac - 0.15) * spread_w * 0.62 + self._rng.uniform(-8.0, 8.0)
+            ey = ty0 + self._rng.uniform(-6.0, 6.0)
             # Graceful smooth arch connecting orb -> text box.
-            cx = (sx + ex) * 0.5 + self._rng.uniform(-26.0, 26.0)
-            cy = min(sy, ey) - self._rng.uniform(34.0, 82.0)
+            cx = (sx + ex) * 0.5 + self._rng.uniform(-22.0, 22.0)
+            cy = min(sy, ey) - self._rng.uniform(42.0, 96.0)
             ch = letters[i % len(letters)] if (letters and i % 3 == 0) else ""
             self._particles.append(
                 {
-                    "born": now + frac * 0.22,
-                    "dur": self._rng.uniform(0.52, 0.72),
+                    "born": now + frac * 0.28,
+                    "dur": self._rng.uniform(0.72, 0.94),
                     "x0": sx,
                     "y0": sy,
                     "cx": cx,
@@ -220,9 +228,6 @@ class PasteStreamOverlay(QWidget):
                 }
             )
 
-        if not self.isVisible():
-            self.show()
-            _apply_clickthrough(int(self.winId()))
         if not self._anim.isActive():
             self._anim.start()
         self.update()
@@ -276,13 +281,13 @@ class PasteStreamOverlay(QWidget):
             x, y = self._quad(pt, min(1.0, u))
             sz = pt["size"]
 
-            # Clean trailing motion streak during flight (single lightweight stroke).
-            if 0.05 < u < 0.98:
-                bx, by = self._quad(pt, max(0.0, u - 0.11))
+            # Clean trailing motion ribbon during flight (smooth continuous stream).
+            if 0.04 < u < 0.99:
+                bx, by = self._quad(pt, max(0.0, u - 0.16))
                 grad = QLinearGradient(bx, by, x, y)
                 grad.setColorAt(0.0, QColor(244, 244, 244, 0))
-                grad.setColorAt(1.0, QColor(244, 244, 244, int(115 * fade)))
-                p.setPen(QPen(grad, sz * 0.65, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                grad.setColorAt(1.0, QColor(244, 244, 244, int(135 * fade)))
+                p.setPen(QPen(grad, sz * 0.72, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
                 p.drawLine(QPointF(bx, by), QPointF(x, y))
 
             # Pre-rendered soft glow sprite (zero allocations!).

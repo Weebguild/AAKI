@@ -762,7 +762,9 @@ class OrbWidget(QWidget):
 
         h, w, _ = frame.shape
         qimg = QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888)
-        qimg.setDevicePixelRatio(self._dpr)
+        # Scale the 140px internal render grid to the EXACT full logical orb canvas size
+        # so the orb stays full-size and pixel-aligned with the wake pulse ring at any DPI!
+        qimg.setDevicePixelRatio(w / float(self._canvas))
 
         # Allow elastic snap/coil scale bounce during dramatic appear/disappear (+ live timer recoil + action FX)
         s = max(0.18, self._vis) * (1.0 + self._timer_impulse * 0.11)
