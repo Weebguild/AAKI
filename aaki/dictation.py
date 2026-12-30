@@ -1,19 +1,17 @@
-"""Hybrid ultra-fast dictation: instant live Vosk word-by-word -> Gemini Flash polish.
+"""Fast, high-accuracy verbatim dictation via Gemini Flash (`thinking_budget=0`).
 
-Flow (Option C):
-  1. Streams 16 kHz / 40 ms audio into a cached local Vosk model (0 tokens, <10 ms).
-  2. Types words live into the focused text box via batched Win32 SendInput
-     (diff-only updates, zero clipboard thrashing, locked to the starting window).
-  3. On silence/stop, runs one fast `gemini-2.5-flash` pass (`thinking_budget=0`,
-     reused HTTP client pool) to replace only the live chars with clean punctuated text.
-  4. If Gemini is offline or rate-limited, keeps the live Vosk draft intact!
+Keeps zero live-typing flicker and zero backspace races:
+  - Records 16 kHz / 40 ms audio locally with auto-silence stop.
+  - Uses a warm cached `genai.Client` pool + `thinking_budget=0` on
+    `gemini-2.5-flash` for crisp punctuation and fast (~2s) turnaround.
+  - Pastes cleanly while preserving the clipboard, plays the chime, and
+    returns to live chat when started by voice.
 """
 
 from __future__ import annotations
 
 import ctypes
 import io
-import json
 import logging
 import re
 import threading
@@ -28,23 +26,17 @@ from google import genai
 from google.genai import types
 
 from aaki import key_pool
-from aaki.config import ROOT_DIR, get_api_keys
+from aaki.config import get_api_keys
 
 log = logging.getLogger("aaki.dictation")
 
 _SAMPLE_RATE = 16000
-_CHUNK_FRAMES = 640  # 40 ms blocks for snappy word-for-word live updates
+_CHUNK_FRAMES = 640  # 40 ms
 _MAX_SECONDS = 45.0
 _SILENCE_STOP_S = 1.65
 _INITIAL_WAIT_S = 6.0
 _SPEECH_RMS_THRESHOLD = 0.008
-_LIVE_UPDATE_INTERVAL_S = 0.075
 _MODELS = ("gemini-2.5-flash",)
-
-_VOSK_MODEL_DIR = ROOT_DIR / ".models" / "vosk-model-small-en-us-0.15"
-_vosk_model = None
-_vosk_lock = threading.Lock()
-_vosk_failed = False
 
 _client_cache: dict[str, genai.Client] = {}
 _client_lock = threading.Lock()
@@ -66,114 +58,9 @@ _LEADING_CUE_RE = re.compile(
 )
 
 _KEYEVENTF_KEYUP = 0x0002
-_KEYEVENTF_UNICODE = 0x0004
-_INPUT_KEYBOARD = 1
-_VK_BACK = 0x08
 _VK_CONTROL = 0x11
 _VK_V = 0x56
 _VK_RETURN = 0x0D
-
-
-class _KEYBDINPUT(ctypes.Structure):
-    _fields_ = [
-        ("wVk", ctypes.c_ushort),
-        ("wScan", ctypes.c_ushort),
-        ("dwFlags", ctypes.c_ulong),
-        ("time", ctypes.c_ulong),
-        ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong)),
-    ]
-
-
-class _MOUSEINPUT(ctypes.Structure):
-    _fields_ = [
-        ("dx", ctypes.c_long),
-        ("dy", ctypes.c_long),
-        ("mouseData", ctypes.c_ulong),
-        ("dwFlags", ctypes.c_ulong),
-        ("time", ctypes.c_ulong),
-        ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong)),
-    ]
-
-
-class _INPUT_UNION(ctypes.Union):
-    _fields_ = [("ki", _KEYBDINPUT), ("mi", _MOUSEINPUT)]
-
-
-class _INPUT(ctypes.Structure):
-    _fields_ = [("type", ctypes.c_ulong), ("u", _INPUT_UNION)]
-
-
-def _send_key_events(events: list[_INPUT]) -> None:
-    if not events:
-        return
-    arr = (_INPUT * len(events))(*events)
-    ctypes.windll.user32.SendInput(len(events), arr, ctypes.sizeof(_INPUT))
-
-
-def _send_backspaces(count: int) -> None:
-    if count <= 0:
-        return
-    extra = ctypes.pointer(ctypes.c_ulong(0))
-    events: list[_INPUT] = []
-    for _ in range(count):
-        ev_down = _INPUT(type=_INPUT_KEYBOARD)
-        ev_down.u.ki = _KEYBDINPUT(wVk=_VK_BACK, wScan=0, dwFlags=0, time=0, dwExtraInfo=extra)
-        ev_up = _INPUT(type=_INPUT_KEYBOARD)
-        ev_up.u.ki = _KEYBDINPUT(wVk=_VK_BACK, wScan=0, dwFlags=_KEYEVENTF_KEYUP, time=0, dwExtraInfo=extra)
-        events.append(ev_down)
-        events.append(ev_up)
-    _send_key_events(events)
-
-
-def _send_unicode(text: str) -> None:
-    if not text:
-        return
-    extra = ctypes.pointer(ctypes.c_ulong(0))
-    events: list[_INPUT] = []
-    for ch in text:
-        code = ord(ch)
-        if code > 0xFFFF:
-            continue
-        ev_down = _INPUT(type=_INPUT_KEYBOARD)
-        ev_down.u.ki = _KEYBDINPUT(wVk=0, wScan=code, dwFlags=_KEYEVENTF_UNICODE, time=0, dwExtraInfo=extra)
-        ev_up = _INPUT(type=_INPUT_KEYBOARD)
-        ev_up.u.ki = _KEYBDINPUT(
-            wVk=0, wScan=code, dwFlags=_KEYEVENTF_UNICODE | _KEYEVENTF_KEYUP, time=0, dwExtraInfo=extra
-        )
-        events.append(ev_down)
-        events.append(ev_up)
-    _send_key_events(events)
-
-
-def _common_prefix_len(a: str, b: str) -> int:
-    limit = min(len(a), len(b))
-    i = 0
-    while i < limit and a[i] == b[i]:
-        i += 1
-    return i
-
-
-def _get_vosk_model():
-    """Load and cache the local Vosk model once for instant (~5 ms) live dictation startup."""
-    global _vosk_model, _vosk_failed
-    if _vosk_model is not None or _vosk_failed:
-        return _vosk_model
-    with _vosk_lock:
-        if _vosk_model is not None or _vosk_failed:
-            return _vosk_model
-        if not (_VOSK_MODEL_DIR.exists() and any(_VOSK_MODEL_DIR.iterdir())):
-            _vosk_failed = True
-            return None
-        try:
-            from vosk import Model, SetLogLevel
-
-            SetLogLevel(-1)
-            _vosk_model = Model(str(_VOSK_MODEL_DIR))
-            log.info("Cached Vosk model for live hybrid dictation.")
-        except Exception as exc:
-            _vosk_failed = True
-            log.warning("Vosk live preview unavailable (%s); falling back to Gemini-only.", exc)
-        return _vosk_model
 
 
 def _get_client(api_key: str) -> genai.Client:
@@ -260,7 +147,7 @@ def _paste_preserving_clipboard(
 
 
 class DictationEngine:
-    """Hybrid live Vosk word-by-word dictation polished by fast Gemini Flash."""
+    """Fast verbatim dictation backed by warmed Gemini Flash (`thinking_budget=0`)."""
 
     def __init__(
         self,
@@ -284,8 +171,6 @@ class DictationEngine:
         self._active = False
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
-        # Pre-warm Vosk on a quiet background thread so even the first dictation is instant.
-        threading.Thread(target=_get_vosk_model, daemon=True, name="aaki-vosk-warm").start()
 
     @property
     def active(self) -> bool:
@@ -337,7 +222,7 @@ class DictationEngine:
                     if text:
                         key_pool.mark_healthy(key, model)
                         log.info(
-                            "Dictation polished with %s (key #%d, %d chars, %.2fs).",
+                            "Dictation transcribed with %s (key #%d, %d chars, %.2fs).",
                             model,
                             idx,
                             len(text),
@@ -358,24 +243,6 @@ class DictationEngine:
             raise last_err
         return ""
 
-    def _sync_live_text(self, target_hwnd: int, prev: str, desired: str) -> str:
-        """Apply minimal diff-only backspaces + Unicode chars if the original window is still focused."""
-        if desired == prev:
-            return prev
-        try:
-            if ctypes.windll.user32.GetForegroundWindow() != target_hwnd:
-                return prev
-        except Exception:
-            return prev
-        cp = _common_prefix_len(prev, desired)
-        erase = len(prev) - cp
-        add = desired[cp:]
-        if erase > 0:
-            _send_backspaces(erase)
-        if add:
-            _send_unicode(add)
-        return desired
-
     def _run(self) -> None:
         chunks: list[np.ndarray] = []
         heard_speech = False
@@ -384,23 +251,7 @@ class DictationEngine:
         last_speech_at = time.monotonic()
         started_at = last_speech_at
 
-        user32 = ctypes.windll.user32
-        target_hwnd = int(user32.GetForegroundWindow() or 0)
-        vosk_model = _get_vosk_model()
-        rec = None
-        if vosk_model is not None:
-            try:
-                from vosk import KaldiRecognizer
-
-                rec = KaldiRecognizer(vosk_model, _SAMPLE_RATE)
-            except Exception:
-                rec = None
-
-        committed_parts: list[str] = []
-        typed_live = ""
-        last_live_push = 0.0
-
-        self._on_state("listening", "Dictating live… (tap to finish)")
+        self._on_state("listening", "Dictating… (tap orb or Ctrl+Alt+Space to finish)")
         if self._on_action_fx:
             self._on_action_fx("dictate_start")
         if self._ducker is not None:
@@ -426,25 +277,10 @@ class DictationEngine:
                     if rms >= _SPEECH_RMS_THRESHOLD:
                         heard_speech = True
                         last_speech_at = now
-
-                    # Live word-for-word Vosk streaming (zero API quota!)
-                    if rec is not None and target_hwnd:
-                        if rec.AcceptWaveform(arr.tobytes()):
-                            fin = json.loads(rec.Result()).get("text", "").strip()
-                            if fin:
-                                committed_parts.append(fin)
-                        if (now - last_live_push) >= _LIVE_UPDATE_INTERVAL_S:
-                            partial = json.loads(rec.PartialResult()).get("partial", "").strip()
-                            full_live = " ".join(p for p in (*committed_parts, partial) if p)
-                            if full_live:
-                                full_live = _strip_leaked_cue(full_live, from_voice=self._return_to_live)
-                                typed_live = self._sync_live_text(target_hwnd, typed_live, full_live)
-                            last_live_push = now
-
-                    if heard_speech and (now - last_speech_at) >= _SILENCE_STOP_S:
+                    elif heard_speech and (now - last_speech_at) >= _SILENCE_STOP_S:
                         stop_reason = "silence"
                         break
-                    if not heard_speech and (now - started_at) >= _INITIAL_WAIT_S:
+                    elif not heard_speech and (now - started_at) >= _INITIAL_WAIT_S:
                         stop_reason = "no_speech"
                         break
                     if (now - started_at) >= _MAX_SECONDS:
@@ -459,23 +295,12 @@ class DictationEngine:
         finally:
             if self._ducker is not None:
                 self._ducker.release()
-
-        # Flush any final buffered Vosk words before polishing.
-        if rec is not None:
-            try:
-                tail = json.loads(rec.FinalResult()).get("text", "").strip()
-                if tail:
-                    committed_parts.append(tail)
-            except Exception:
-                pass
-
         log.info(
-            "Dictation stopped (reason=%s, dur=%.1fs, peak_rms=%.4f, heard=%s, live_chars=%d)",
+            "Dictation stopped (reason=%s, dur=%.1fs, peak_rms=%.4f, heard=%s)",
             stop_reason,
             time.monotonic() - started_at,
             peak_rms,
             heard_speech,
-            len(typed_live),
         )
 
         self._on_level(0.0)
@@ -498,60 +323,34 @@ class DictationEngine:
                 self._on_return_to_live()
             return
 
-        self._on_state("thinking", "Polishing…")
-        polished = ""
-        polish_err: Exception | None = None
+        self._on_state("thinking", "Transcribing…")
         try:
             wav_bytes = _pcm_to_wav_bytes(pcm, _SAMPLE_RATE)
-            polished = self._transcribe(wav_bytes)
+            text = self._transcribe(wav_bytes)
         except Exception as exc:
-            polish_err = exc
-            log.warning("Dictation polish failed (keeping live draft if any): %s", exc)
-
-        if not polished:
-            if typed_live:
-                # Keep the live Vosk draft already typed so user never loses words!
-                clean_live, auto_send = _split_send_command(typed_live)
-                if clean_live != typed_live and target_hwnd and user32.GetForegroundWindow() == target_hwnd:
-                    typed_live = self._sync_live_text(target_hwnd, typed_live, clean_live)
-                if self._press_enter or auto_send:
-                    _paste_preserving_clipboard("", press_enter=True, restore_clipboard=False)
-                self._on_done_chime()
-                msg = (
-                    key_pool.quota_exhausted_message(_MODELS[0])
-                    if polish_err and key_pool.is_quota_error(polish_err)
-                    else f"Kept live draft ({len(typed_live)} chars)"
-                )
-                self._on_state("idle", msg)
-            else:
-                msg = (
-                    key_pool.quota_exhausted_message(_MODELS[0])
-                    if polish_err and key_pool.is_quota_error(polish_err)
-                    else ("Nothing transcribed" if polish_err is None else "Transcription failed")
-                )
-                self._on_state("error" if polish_err else "idle", msg)
-            should_return = self._return_to_live
-            self._return_to_live = False
-            self._press_enter = False
+            log.exception("Dictation transcription failed: %s", exc)
+            msg = (
+                key_pool.quota_exhausted_message(_MODELS[0])
+                if key_pool.is_quota_error(exc)
+                else "Transcription failed"
+            )
+            self._on_state("error", msg)
             self._active = False
-            if should_return and self._on_return_to_live:
-                self._on_return_to_live()
             return
 
-        polished = _strip_leaked_cue(polished, from_voice=self._return_to_live)
-        polished, auto_send = _split_send_command(polished)
+        if not text:
+            self._on_state("idle", "Nothing transcribed")
+            self._active = False
+            return
+
+        text = _strip_leaked_cue(text, from_voice=self._return_to_live)
+        text, auto_send = _split_send_command(text)
         should_send = self._press_enter or auto_send
-
-        # Swap out ONLY the live preview chars we typed, then paste the polished text.
-        if typed_live and target_hwnd and user32.GetForegroundWindow() == target_hwnd:
-            _send_backspaces(len(typed_live))
-            time.sleep(0.02)
-
-        _paste_preserving_clipboard(polished, press_enter=should_send)
+        _paste_preserving_clipboard(text, press_enter=should_send)
         self._on_done_chime()
         if self._on_action_fx:
             self._on_action_fx("paste")
-        status = f"Sent ({len(polished)} chars)" if should_send else f"Pasted ({len(polished)} chars)"
+        status = f"Sent ({len(text)} chars)" if should_send else f"Pasted ({len(text)} chars)"
         self._on_state("idle", status)
 
         should_return = self._return_to_live
