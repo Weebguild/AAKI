@@ -141,6 +141,14 @@ _OFFLINE_COMMANDS: tuple[tuple[str, str], ...] = (
     ("disappear", "hide"),
     ("hide", "hide"),
     ("dictate", "dictate"),
+    ("dictation", "dictate"),
+    ("dictation mode", "dictate"),
+    ("start dictation", "dictate"),
+    ("type it in", "dictate"),
+    ("type it", "dictate"),
+    ("type this", "dictate"),
+    ("transcribe", "dictate"),
+    ("write this down", "dictate"),
 )
 
 

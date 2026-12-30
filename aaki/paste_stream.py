@@ -30,21 +30,63 @@ class _RECT(ctypes.Structure):
     _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
 
 
-def _direction_angle_from_orb(orb_center: QPoint, dpr: float) -> float:
-    """Return unit direction angle (radians) from the orb toward the active foreground window."""
+class _POINT(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+
+class _GUITHREADINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", ctypes.c_ulong),
+        ("flags", ctypes.c_ulong),
+        ("hwndActive", ctypes.c_void_p),
+        ("hwndFocus", ctypes.c_void_p),
+        ("hwndCapture", ctypes.c_void_p),
+        ("hwndMenuOwner", ctypes.c_void_p),
+        ("hwndMoveSize", ctypes.c_void_p),
+        ("hwndCaret", ctypes.c_void_p),
+        ("rcCaret", _RECT),
+    ]
+
+
+def get_target_point_px() -> tuple[int, int] | None:
+    """Best physical screen coordinate for the active text field (caret -> cursor -> window)."""
     if sys.platform != "win32":
-        return math.pi
+        return None
     user32 = ctypes.windll.user32
     hwnd = user32.GetForegroundWindow()
     if hwnd:
+        tid = user32.GetWindowThreadProcessId(hwnd, None)
+        gti = _GUITHREADINFO()
+        gti.cbSize = ctypes.sizeof(_GUITHREADINFO)
+        if tid and user32.GetGUIThreadInfo(tid, ctypes.byref(gti)) and gti.hwndCaret:
+            rc = gti.rcCaret
+            if (rc.bottom - rc.top) > 0:
+                pt = _POINT(rc.left, (rc.top + rc.bottom) // 2)
+                if user32.ClientToScreen(gti.hwndCaret, ctypes.byref(pt)):
+                    return int(pt.x), int(pt.y)
         wr = _RECT()
         if user32.GetWindowRect(hwnd, ctypes.byref(wr)):
-            tx = ((wr.left + wr.right) * 0.5) / dpr
-            ty = (wr.top + (wr.bottom - wr.top) * 0.58) / dpr
-            dx = tx - orb_center.x()
-            dy = ty - orb_center.y()
-            if math.hypot(dx, dy) > 12.0:
-                return math.atan2(dy, dx)
+            cur = _POINT()
+            if user32.GetCursorPos(ctypes.byref(cur)):
+                if wr.left <= cur.x <= wr.right and wr.top <= cur.y <= wr.bottom:
+                    return int(cur.x), int(cur.y)
+            return int((wr.left + wr.right) * 0.5), int(wr.top + (wr.bottom - wr.top) * 0.65)
+    cur = _POINT()
+    if user32.GetCursorPos(ctypes.byref(cur)):
+        return int(cur.x), int(cur.y)
+    return None
+
+
+def _direction_angle_from_orb(orb_center: QPoint, dpr: float, saved_px: tuple[int, int] | None = None) -> float:
+    """Return unit direction angle (radians) from the orb toward the captured text field."""
+    target_px = saved_px or get_target_point_px()
+    if target_px is not None:
+        tx = target_px[0] / dpr
+        ty = target_px[1] / dpr
+        dx = tx - orb_center.x()
+        dy = ty - orb_center.y()
+        if math.hypot(dx, dy) > 12.0:
+            return math.atan2(dy, dx)
     scr = QApplication.primaryScreen()
     if scr:
         c = scr.geometry().center()
@@ -130,15 +172,20 @@ class PasteStreamOverlay(QWidget):
 
         self._rng = random.Random()
         self._particles: list[dict[str, Any]] = []
+        self._saved_target_px: tuple[int, int] | None = None
         self._orb_local = QPointF(0.0, 0.0)
         self._ang = math.pi
         self._t0 = 0.0
-        self._total_dur = 1.24
+        self._total_dur = 1.18
 
         self._anim = QTimer(self)
-        self._anim.setInterval(16)
+        self._anim.setInterval(20)
         self._anim.timeout.connect(self._tick)
         self.stream_requested.connect(self._launch)
+
+    def capture_target(self) -> None:
+        """Lock the direction toward the active text field when dictation starts."""
+        self._saved_target_px = get_target_point_px()
 
     def _launch(self, orb_global_center: QPoint, _text: str = "") -> None:
         scr = next(
@@ -149,21 +196,22 @@ class PasteStreamOverlay(QWidget):
             return
         geo = scr.geometry()
         dpr = max(1.0, float(scr.devicePixelRatio()))
-        ang = _direction_angle_from_orb(orb_global_center, dpr)
+        ang = _direction_angle_from_orb(orb_global_center, dpr, self._saved_target_px)
+        self._saved_target_px = None
         self._ang = ang
 
         # Tight bounding box strictly covering the cone from orb -> tip (+padding).
-        max_reach = 290.0
+        max_reach = 215.0
         sx = float(orb_global_center.x())
         sy = float(orb_global_center.y())
         ex = sx + math.cos(ang) * max_reach
         ey = sy + math.sin(ang) * max_reach
-        pad = 66
+        pad = 54
         bx0 = max(geo.left(), int(min(sx, ex)) - pad)
         by0 = max(geo.top(), int(min(sy, ey)) - pad)
         bx1 = min(geo.right(), int(max(sx, ex)) + pad)
         by1 = min(geo.bottom(), int(max(sy, ey)) + pad)
-        bbox = QRect(bx0, by0, max(120, bx1 - bx0), max(120, by1 - by0))
+        bbox = QRect(bx0, by0, max(110, bx1 - bx0), max(110, by1 - by0))
         self.setGeometry(bbox)
         self._orb_local = QPointF(sx - bbox.left(), sy - bbox.top())
 
@@ -175,25 +223,25 @@ class PasteStreamOverlay(QWidget):
             QApplication.processEvents()
 
         self._particles.clear()
-        n = 56
+        n = 36
         for i in range(n):
             frac = i / max(1, n - 1)
             lane = self._rng.uniform(-1.0, 1.0)
             self._particles.append(
                 {
-                    "delay": frac * 0.24 + self._rng.uniform(0.0, 0.05),
-                    "dur": self._rng.uniform(0.76, 0.94),
-                    "start_y": lane * 26.0,
-                    "end_y": lane * 3.2,
-                    "reach": self._rng.uniform(210.0, 265.0),
-                    "arch": self._rng.uniform(-13.0, 13.0),
+                    "delay": frac * 0.22 + self._rng.uniform(0.0, 0.04),
+                    "dur": self._rng.uniform(0.68, 0.86),
+                    "start_y": lane * 22.0,
+                    "end_y": lane * 2.8,
+                    "reach": self._rng.uniform(155.0, 198.0),
+                    "arch": self._rng.uniform(-10.0, 10.0),
                     "phase": self._rng.uniform(0.0, math.tau),
                     "seed": self._rng.random(),
-                    "flip_rate": self._rng.uniform(10.0, 18.0),
+                    "flip_rate": self._rng.uniform(10.0, 16.0),
                     "is_core": abs(lane) < 0.48,
                 }
             )
-        self._total_dur = 1.26
+        self._total_dur = 1.18
         self._t0 = time.perf_counter()
         if not self._anim.isActive():
             self._anim.start()
@@ -250,16 +298,20 @@ class PasteStreamOverlay(QWidget):
             if alpha <= 0.02:
                 continue
 
-            # Velocity streak during elastic snap-release.
+            # Fast translucent velocity streak during elastic snap-release (zero per-frame gradient allocs).
             if 0.18 < u < 0.82:
                 ep = _fluid_ease(max(0.0, u - 0.06))
                 pp = (1.0 - ep) ** 1.35
                 px = 20.0 + ep * pt["reach"]
                 py = pt["start_y"] * pp + pt["end_y"] * (1.0 - pp) + math.sin(ep * math.pi) * pt["arch"]
-                sg = QLinearGradient(px, py, x, y)
-                sg.setColorAt(0.0, QColor(255, 255, 255, 0))
-                sg.setColorAt(1.0, QColor(255, 255, 255, int(118 * alpha)))
-                p.setPen(QPen(sg, 1.35 if pt["is_core"] else 0.85, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                p.setPen(
+                    QPen(
+                        QColor(255, 255, 255, int(92 * alpha)),
+                        1.25 if pt["is_core"] else 0.8,
+                        Qt.PenStyle.SolidLine,
+                        Qt.PenCapStyle.RoundCap,
+                    )
+                )
                 p.drawLine(QPointF(px, py), QPointF(x, y))
 
             # Pre-rendered soft additive bloom behind poppy bone-white glyphs.
