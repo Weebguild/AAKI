@@ -252,6 +252,7 @@ class DictationEngine:
         on_return_to_live: Callable[[], None] | None = None,
         on_action_fx: Callable[[str], None] | None = None,
         on_mode_change: Callable[[bool], None] | None = None,
+        on_hide_after_paste: Callable[[], None] | None = None,
         ducker: object | None = None,
     ) -> None:
         self._on_state = on_state
@@ -261,6 +262,7 @@ class DictationEngine:
         self._on_return_to_live = on_return_to_live
         self._on_action_fx = on_action_fx
         self._on_mode_change = on_mode_change
+        self._on_hide_after_paste = on_hide_after_paste
         self._ducker = ducker
         self._return_to_live = False
         self._press_enter = False
@@ -576,3 +578,5 @@ class DictationEngine:
         if should_return and self._on_return_to_live:
             time.sleep(0.12)
             self._on_return_to_live()
+        elif not should_return and self._on_hide_after_paste:
+            self._on_hide_after_paste()

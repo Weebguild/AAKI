@@ -152,6 +152,7 @@ def main() -> int:
         on_return_to_live=lambda: engine.start_session(send_screen=False) if not engine.active else None,
         on_action_fx=on_action_fx,
         on_mode_change=lambda active: orb_ref[0].dictation_changed.emit(active) if orb_ref else None,
+        on_hide_after_paste=on_hide_now,
         ducker=ducker,
     )
 
