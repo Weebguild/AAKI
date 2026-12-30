@@ -117,6 +117,7 @@ aaki/
   vision_shader.py   Fluid alien magnetic-lens Vision Mode shader
   timer_shader.py    5-band refractive crystal-sphere timer shader
   dissolve_shader.py 60 FPS 23-droplet ferrofluid appear/disappear shader
+  dictation_shader.py Monochrome bone-white ASCII dictation orb + paste streaks
   action_fx.py       Design 1 kinetic liquid-chrome action feedback overlays
   voice_live.py      Gemini Live WebSocket engine with API key fallback pool
   dictation.py       Fast dictation (Groq Whisper Turbo primary + Gemini Flash fallback)

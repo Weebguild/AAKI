@@ -371,7 +371,7 @@ class ToolExecutor:
             {"name": "phone_action", "description": "Phone Link: open, call, sms (pre-fill), search (fuzzy/Hinglish), save_contact, list_contacts, delete_contact. Confirm before calling.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "contact": {"type": "STRING"}, "number": {"type": "STRING"}, "message": {"type": "STRING"}}, "required": ["action"]}},
             {"name": "orb_visibility", "description": "Orb: pin/hide/ghost/solid.", "parameters": {"type": "OBJECT", "properties": {"mode": {"type": "STRING"}}, "required": ["mode"]}},
             {"name": "get_aaki_diagnostics", "description": "Health, active API key #/total, cooldowns & logs.", "parameters": {"type": "OBJECT", "properties": {}}},
-            {"name": "preview_state", "description": "Visual preview (N sec): idle/connecting/listening/thinking/speaking/muted/error/vision/timer/appear/disappear.", "parameters": {"type": "OBJECT", "properties": {"state": {"type": "STRING"}, "seconds": {"type": "NUMBER"}}, "required": ["state"]}},
+            {"name": "preview_state", "description": "Visual preview (N sec): idle/connecting/listening/thinking/speaking/muted/error/vision/timer/dictation/appear/disappear.", "parameters": {"type": "OBJECT", "properties": {"state": {"type": "STRING"}, "seconds": {"type": "NUMBER"}}, "required": ["state"]}},
             {"name": "go_to_sleep", "description": "End voice session and return to idle after reply (on bye/stop listening).", "parameters": {"type": "OBJECT", "properties": {}}},
         ]
 
@@ -1381,7 +1381,7 @@ class ToolExecutor:
         return {"ok": False, "error": f"Unknown visibility mode: {mode}"}
 
     def _tool_preview_state(self, state: str, seconds: float = 10.0) -> dict[str, Any]:
-        valid = {"idle", "connecting", "listening", "thinking", "speaking", "muted", "error", "vision", "timer", "appear", "disappear", "dissolve"}
+        valid = {"idle", "connecting", "listening", "thinking", "speaking", "muted", "error", "vision", "timer", "dictation", "appear", "disappear", "dissolve"}
         st = state.strip().lower()
         if st not in valid:
             return {"ok": False, "error": f"Unknown state '{state}'. Choose from: {', '.join(sorted(valid))}"}

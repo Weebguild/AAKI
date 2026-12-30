@@ -151,16 +151,17 @@ def main() -> int:
         stop_live_if_active=lambda: engine.stop_session() if engine.active else None,
         on_return_to_live=lambda: engine.start_session(send_screen=False) if not engine.active else None,
         on_action_fx=on_action_fx,
+        on_mode_change=lambda active: orb_ref[0].dictation_changed.emit(active) if orb_ref else None,
         ducker=ducker,
     )
 
     def quit_app() -> None:
-        ducker.restore_all()
         reminders.stop()
         dictation.stop()
         wake.stop()
         hotkeys.stop()
         engine.stop_session()
+        ducker.restore_all()
         app.quit()
 
     def on_wake_trigger() -> None:

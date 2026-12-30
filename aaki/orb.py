@@ -16,6 +16,7 @@ import numpy as np
 
 from aaki.action_fx import ACTION_DURATIONS, ActionFX
 from aaki.config import CONFIG_PATH, MEMORY_PATH, ROOT_DIR, ROUTINES_PATH, load_state, save_state
+from aaki.dictation_shader import AsciiDictationShader
 from aaki.dissolve_shader import MetaballTransitionShader
 from aaki.orb_shader import STATE_PRESETS, LiquidOrbShader, OrbParams, lerp_params
 from aaki.timer_shader import TimerLensShader
@@ -37,6 +38,7 @@ class OrbWidget(QWidget):
     ghost_changed = Signal(bool)
     hide_requested = Signal()
     vision_changed = Signal(bool)
+    dictation_changed = Signal(bool)
     preview_requested = Signal(str, float)
     action_triggered = Signal(str)
 
@@ -86,6 +88,7 @@ class OrbWidget(QWidget):
         self._vision_shader = VisionLensShader(size=render_size)
         self._timer_shader = TimerLensShader(size=render_size)
         self._dissolve_shader = MetaballTransitionShader(size=render_size)
+        self._dictation_shader = AsciiDictationShader(size=render_size)
         self._action_fx = ActionFX(size=render_size)
         self._fx_action: str = ""
         self._fx_start: float = 0.0
@@ -95,6 +98,8 @@ class OrbWidget(QWidget):
         self._t_wall = 0.0
         self._vision_active = False
         self._vision_mix = 0.0  # 0.0 = normal liquid-chrome orb, 1.0 = vision lens
+        self._dictation_active = False
+        self._dictation_mix = 0.0  # 0.0 = normal orb, 1.0 = monochrome ASCII dictation orb
         self._timer_mix = 0.0   # 0.0 = normal orb, 1.0 = fisheye glass timer
         self._timer_hold_until = 0.0
         self._last_timer_total = 1.0
@@ -153,6 +158,7 @@ class OrbWidget(QWidget):
         self.ghost_changed.connect(self.set_ghost_mode)
         self.hide_requested.connect(self.hide_now)
         self.vision_changed.connect(self.set_vision_active)
+        self.dictation_changed.connect(self.set_dictation_active)
         self.preview_requested.connect(self.start_preview)
         self.action_triggered.connect(self.trigger_action)
 
@@ -295,6 +301,13 @@ class OrbWidget(QWidget):
             self.appear()
         self.update()
 
+    def set_dictation_active(self, active: bool) -> None:
+        self._dictation_active = bool(active)
+        if self._dictation_active:
+            self._idle_since = None
+            self.appear()
+        self.update()
+
     def is_pinned(self) -> bool:
         return self._pinned
 
@@ -328,6 +341,8 @@ class OrbWidget(QWidget):
         self._fx_action = act
         self._fx_start = time.monotonic()
         self._fx_dur = ACTION_DURATIONS.get(act, 0.62)
+        if act == "paste":
+            self._dictation_shader.trigger_paste(self._t_wall)
         self.appear()
         self.update()
 
@@ -504,6 +519,13 @@ class OrbWidget(QWidget):
         self._vision_mix += (v_target - self._vision_mix) * v_rate
         if abs(self._vision_mix - v_target) < 0.004:
             self._vision_mix = v_target
+
+        dictation_on = self._dictation_active or (previewing and self._preview_state == "dictation")
+        d_target = 1.0 if dictation_on else 0.0
+        d_rate = 0.18 if dictation_on else 0.14
+        self._dictation_mix += (d_target - self._dictation_mix) * d_rate
+        if abs(self._dictation_mix - d_target) < 0.004:
+            self._dictation_mix = d_target
 
         t_info = self._get_timer_remaining()
         preview_timer = previewing and self._preview_state == "timer"
@@ -714,6 +736,29 @@ class OrbWidget(QWidget):
             if 0.0 < fx_u < 1.0:
                 frame = self._action_fx.apply(frame, self._fx_action, fx_u)
                 fx_sx, fx_sy, fx_dx, fx_dy = self._action_fx.transform_for(self._fx_action, fx_u)
+
+        dm = self._dictation_mix
+        if dm > 0.005:
+            is_thinking = self._state == "thinking" or (
+                self._preview_state == "dictation"
+                and time.monotonic() < self._preview_until
+                and ((time.monotonic() - self._preview_start) % 6.0) >= 3.2
+            )
+            d_qimg = self._dictation_shader.render_qimage(
+                self._t,
+                self._t_wall,
+                level=self._smooth_level,
+                thinking=is_thinking,
+            )
+            d_ptr = d_qimg.constBits()
+            d_bgra = np.frombuffer(d_ptr, dtype=np.uint8).reshape((d_qimg.height(), d_qimg.width(), 4))
+            # Convert Premultiplied BGRA -> RGBA float blend cleanly onto orb frame
+            d_rgba = d_bgra[:, :, [2, 1, 0, 3]].copy()
+            if dm >= 0.995:
+                frame = d_rgba
+            else:
+                blend = dm * dm * (3.0 - 2.0 * dm)
+                frame = np.clip((1.0 - blend) * frame.astype(np.float32) + blend * d_rgba.astype(np.float32), 0, 255).astype(np.uint8)
 
         h, w, _ = frame.shape
         qimg = QImage(frame.data, w, h, w * 4, QImage.Format.Format_RGBA8888)

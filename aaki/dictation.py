@@ -251,6 +251,7 @@ class DictationEngine:
         stop_live_if_active: Callable[[], None] | None = None,
         on_return_to_live: Callable[[], None] | None = None,
         on_action_fx: Callable[[str], None] | None = None,
+        on_mode_change: Callable[[bool], None] | None = None,
         ducker: object | None = None,
     ) -> None:
         self._on_state = on_state
@@ -259,6 +260,7 @@ class DictationEngine:
         self._stop_live_if_active = stop_live_if_active
         self._on_return_to_live = on_return_to_live
         self._on_action_fx = on_action_fx
+        self._on_mode_change = on_mode_change
         self._ducker = ducker
         self._return_to_live = False
         self._press_enter = False
@@ -449,6 +451,8 @@ class DictationEngine:
         started_at = last_speech_at
 
         self._on_state("listening", "Dictating… (tap orb or Ctrl+Alt+Space to finish)")
+        if self._on_mode_change:
+            self._on_mode_change(True)
         if self._on_action_fx:
             self._on_action_fx("dictate_start")
         if self._ducker is not None:
@@ -487,6 +491,8 @@ class DictationEngine:
             log.exception("Dictation recording error: %s", exc)
             self._on_level(0.0)
             self._on_state("error", "Mic recording error")
+            if self._on_mode_change:
+                self._on_mode_change(False)
             self._active = False
             return
         finally:
@@ -503,6 +509,8 @@ class DictationEngine:
         self._on_level(0.0)
         if not chunks or not heard_speech:
             self._on_state("idle", "No speech detected")
+            if self._on_mode_change:
+                self._on_mode_change(False)
             should_return = self._return_to_live
             self._return_to_live = False
             self._active = False
@@ -513,6 +521,8 @@ class DictationEngine:
         pcm = np.concatenate(chunks)
         if pcm.size < int(_SAMPLE_RATE * 0.25):
             self._on_state("idle", "Dictation too short")
+            if self._on_mode_change:
+                self._on_mode_change(False)
             should_return = self._return_to_live
             self._return_to_live = False
             self._active = False
@@ -533,11 +543,15 @@ class DictationEngine:
                 else "Transcription failed"
             )
             self._on_state("error", msg)
+            if self._on_mode_change:
+                self._on_mode_change(False)
             self._active = False
             return
 
         if not text:
             self._on_state("idle", "Nothing transcribed")
+            if self._on_mode_change:
+                self._on_mode_change(False)
             self._active = False
             return
 
@@ -556,6 +570,9 @@ class DictationEngine:
         self._return_to_live = False
         self._press_enter = False
         self._active = False
+        time.sleep(0.55)  # let the ASCII paste release streaks breathe cleanly
+        if self._on_mode_change:
+            self._on_mode_change(False)
         if should_return and self._on_return_to_live:
-            time.sleep(0.62)  # let the pearl-silver paste flash breathe cleanly before connecting
+            time.sleep(0.12)
             self._on_return_to_live()
