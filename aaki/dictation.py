@@ -470,13 +470,17 @@ class DictationEngine:
         last_speech_at = time.monotonic()
         started_at = last_speech_at
 
-        self._on_state("listening", "Dictating… (tap orb or Ctrl+Alt+Space to finish)")
+        self._on_state("listening", "Dictating… (tap orb or release keys to finish)")
         if self._on_mode_change:
             self._on_mode_change(True)
         if self._on_action_fx:
             self._on_action_fx("dictate_start")
         if self._ducker is not None:
             self._ducker.acquire()
+        user32 = ctypes.windll.user32
+        vk_space = 0x20
+        space_held_at_start = bool(user32.GetAsyncKeyState(vk_space) & 0x8000)
+        hold_to_talk = False
         try:
             with sd.InputStream(
                 samplerate=_SAMPLE_RATE,
@@ -495,16 +499,30 @@ class DictationEngine:
                     self._on_level(min(1.0, rms * 10.0))
 
                     now = time.monotonic()
+                    elapsed = now - started_at
+
+                    # Smart Hold-to-Talk: holding Space >= 0.45s enters hold mode; releasing
+                    # stops recording immediately with 0 ms silence wait. Quick taps still toggle!
+                    if space_held_at_start:
+                        is_down = bool(user32.GetAsyncKeyState(vk_space) & 0x8000)
+                        if is_down and elapsed >= 0.45:
+                            hold_to_talk = True
+                        elif hold_to_talk and not is_down:
+                            stop_reason = "key_release"
+                            break
+                        elif not is_down and elapsed < 0.45:
+                            space_held_at_start = False
+
                     if rms >= _SPEECH_RMS_THRESHOLD:
                         heard_speech = True
                         last_speech_at = now
                     elif heard_speech and (now - last_speech_at) >= _SILENCE_STOP_S:
                         stop_reason = "silence"
                         break
-                    elif not heard_speech and (now - started_at) >= _INITIAL_WAIT_S:
+                    elif not heard_speech and elapsed >= _INITIAL_WAIT_S:
                         stop_reason = "no_speech"
                         break
-                    if (now - started_at) >= _MAX_SECONDS:
+                    if elapsed >= _MAX_SECONDS:
                         stop_reason = "max_time"
                         break
         except Exception as exc:
@@ -590,7 +608,7 @@ class DictationEngine:
         self._return_to_live = False
         self._press_enter = False
         self._active = False
-        time.sleep(0.55)  # let the ASCII paste release streaks breathe cleanly
+        time.sleep(0.22 if not should_return else 0.55)  # snappy hide on hotkey; gentle breath returning to live
         if self._on_mode_change:
             self._on_mode_change(False)
         if should_return and self._on_return_to_live:

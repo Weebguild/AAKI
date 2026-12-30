@@ -20,6 +20,7 @@ dependencies = [
     "ddgs>=9.0.0",
     "screen-brightness-control>=0.24.0",
     "windows-toasts>=1.4.0",
+    "uiautomation>=2.0.20",
 ]
 
 [project.scripts]

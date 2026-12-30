@@ -173,11 +173,142 @@ def _build_locate_prompt(target: str) -> str:
     )
 
 
+def _locate_via_uia(target: str) -> dict[str, Any] | None:
+    """Fast local Windows UI Automation lookup (~10-40 ms, 0 tokens).
+
+    Scans the foreground window's accessibility tree for a matching Edit / Document /
+    ComboBox control plus any nearby Send/Submit/Post/Reply button. Returns None on
+    any error or weak match so Gemini Vision handles canvas/unlabeled apps cleanly.
+    """
+    needle = (target or "").strip().lower()
+    if not needle:
+        return None
+    words = [w for w in needle.replace("_", " ").replace("-", " ").split() if len(w) > 1 and w not in ("the", "box", "field", "input", "bar")]
+    try:
+        import uiautomation as auto
+    except Exception:
+        return None
+
+    deadline = time.monotonic() + 0.35
+    try:
+        with auto.UIAutomationInitializerInThread():
+            fg = auto.GetForegroundControl()
+            if not fg:
+                return None
+            edits: list[tuple[float, str, tuple[int, int], Any]] = []
+            buttons: list[tuple[str, tuple[int, int]]] = []
+            stack: list[tuple[Any, int]] = [(fg, 0)]
+            visited = 0
+
+            while stack and visited < 350 and time.monotonic() < deadline:
+                ctrl, depth = stack.pop()
+                visited += 1
+                try:
+                    ctype = ctrl.ControlTypeName
+                    name = (ctrl.Name or "").strip()
+                    auto_id = (ctrl.AutomationId or "").strip()
+                    rect = ctrl.BoundingRectangle
+                    w = rect.right - rect.left
+                    h = rect.bottom - rect.top
+                except Exception:
+                    continue
+
+                if w >= 18 and h >= 14:
+                    hay = f"{name} {auto_id}".strip().lower()
+                    if ctype in ("EditControl", "DocumentControl", "ComboBoxControl") and w >= 40:
+                        score = 0.0
+                        if needle in hay:
+                            score = 1.0
+                        elif words:
+                            hits = sum(1 for tok in words if tok in hay)
+                            if hits > 0:
+                                score = 0.55 + 0.40 * (hits / len(words))
+                        if score >= 0.55:
+                            cx = int((rect.left + rect.right) * 0.5)
+                            cy = int((rect.top + rect.bottom) * 0.5)
+                            edits.append((score, name or auto_id or target, (cx, cy), rect))
+                    elif ctype == "ButtonControl" and name:
+                        low = name.lower()
+                        if any(k in low for k in ("send", "submit", "post", "reply")):
+                            cx = int((rect.left + rect.right) * 0.5)
+                            cy = int((rect.top + rect.bottom) * 0.5)
+                            buttons.append((name, (cx, cy)))
+
+                if depth < 10:
+                    try:
+                        children = ctrl.GetChildren()
+                        for ch in reversed(children[:40]):
+                            stack.append((ch, depth + 1))
+                    except Exception:
+                        continue
+
+            if not edits:
+                return None
+            edits.sort(key=lambda e: e[0], reverse=True)
+            best_score, label, (sx, sy), rect = edits[0]
+
+            # Look for a nearby Send/Submit/Post/Reply button (within 520px horizontally, 160px vertically)
+            has_send = False
+            send_label = ""
+            send_coords: tuple[int, int] | None = None
+            best_dist = 1e9
+            for bname, (bx, by) in buttons:
+                dx = abs(bx - rect.right)
+                dy = abs(by - sy)
+                if dx <= 520 and dy <= 160:
+                    d = dx + dy * 1.5
+                    if d < best_dist:
+                        best_dist = d
+                        has_send = True
+                        send_label = bname
+                        send_coords = (bx, by)
+
+            if send_coords is not None:
+                global _last_send_target
+                _last_send_target = {
+                    "x": send_coords[0],
+                    "y": send_coords[1],
+                    "label": send_label or "Send",
+                    "at": time.monotonic(),
+                }
+            else:
+                clear_cached_send_target()
+
+            log.info(
+                "Located '%s' via UIA as '%s' at (%d,%d) score=%.2f has_send=%s",
+                target,
+                label,
+                sx,
+                sy,
+                best_score,
+                has_send,
+            )
+            return {
+                "ok": True,
+                "found": True,
+                "source": "uia",
+                "label": label,
+                "x": sx,
+                "y": sy,
+                "confidence": round(min(0.99, best_score), 2),
+                "has_send_button": has_send,
+                "send_label": send_label,
+                "send_coords": send_coords,
+            }
+    except Exception as exc:
+        log.debug("UIA lookup skipped: %s", exc)
+        return None
+
+
 def locate_text_box(target: str) -> dict[str, Any]:
-    """Use Gemini Vision to locate a named text box (and any attached Send/Submit button)."""
+    """Locate a named text box via Windows UI Automation first, falling back to Gemini Vision."""
     cleaned = (target or "").strip()
     if not cleaned:
         return {"ok": False, "error": "No target box description provided."}
+
+    uia_hit = _locate_via_uia(cleaned)
+    if uia_hit is not None:
+        return uia_hit
 
     try:
         jpeg_bytes, bounds = _capture_primary_screen()
