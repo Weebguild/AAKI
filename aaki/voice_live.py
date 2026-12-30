@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import queue
 import threading
@@ -13,6 +14,7 @@ import numpy as np
 import sounddevice as sd
 from google import genai
 from google.genai import types
+from PIL import Image
 
 from aaki import key_pool
 from aaki.action_fx import map_tool_to_action
@@ -143,6 +145,10 @@ class GeminiLiveEngine:
     @property
     def active(self) -> bool:
         return self._active
+
+    @property
+    def vision_mode(self) -> bool:
+        return self._vision_mode
 
     @property
     def muted(self) -> bool:
@@ -488,6 +494,9 @@ class GeminiLiveEngine:
             opened_at = time.monotonic()
             self._last_activity = opened_at
             self._speech_hits = 0
+            self._fading_out = False
+            self._fade_gain = 1.0
+            self._speaking = False
             self._clear_out_buf = False
             self._drop_until = 0.0
             self._last_vision_thumb = None
@@ -538,7 +547,7 @@ class GeminiLiveEngine:
                                 if getattr(sc, "interrupted", False):
                                     self._fading_out = True
                                     self._clear_out_buf = True
-                                    self._drop_until = time.monotonic() + 0.45
+                                    self._drop_until = time.monotonic() + 0.22
                                     self._clear_playback()
                                     self._last_activity = time.monotonic()
                                     self._on_state("listening", "Listening")
@@ -594,6 +603,7 @@ class GeminiLiveEngine:
                                         )
                                     )
                                 await session.send_tool_response(function_responses=responses)
+                                self._drop_until = 0.0
 
                 async def idle_watchdog() -> None:
                     spk_meter = _SpeakerPeakMeter() if bool(audio_cfg.get("ignore_speaker_audio", True)) else None
@@ -664,11 +674,8 @@ class GeminiLiveEngine:
                             continue
                         try:
                             jpeg = await asyncio.to_thread(capture_screen_jpeg)
-                            # Fast 16x16 thumbnail diff: skip unchanged frames to save Vision tokens!
-                            import io as _io
-                            from PIL import Image as _Image
-
-                            with _Image.open(_io.BytesIO(jpeg)) as im:
+                            # Fast 16x16 thumbnail diff: skip unchanged frames to save Vision tokens
+                            with Image.open(io.BytesIO(jpeg)) as im:
                                 thumb = np.asarray(im.convert("L").resize((16, 16)), dtype=np.float32)
                             now = time.monotonic()
                             diff = (

@@ -157,6 +157,7 @@ class DictationEngine:
         self._press_enter = False
         self._active = False
         self._stop_event = threading.Event()
+        self._cancelled = False
         self._thread: threading.Thread | None = None
 
     @property
@@ -179,6 +180,7 @@ class DictationEngine:
             self._stop_live_if_active()
         self._return_to_live = bool(return_to_live)
         self._press_enter = bool(press_enter)
+        self._cancelled = False
         self._stop_event.clear()
         self._active = True
         self._thread = threading.Thread(target=self._run, daemon=True, name="aaki-dictation")
@@ -186,6 +188,14 @@ class DictationEngine:
 
     def stop(self) -> None:
         self._stop_event.set()
+
+    def cancel(self) -> None:
+        """Abort active dictation immediately without transcribing or pasting."""
+        if not self._active:
+            return
+        self._cancelled = True
+        self._stop_event.set()
+        log.info("Dictation cancelled by user click.")
 
     def _transcribe(self, wav_bytes: bytes) -> str:
         audio_part = types.Part.from_bytes(data=wav_bytes, mime_type="audio/wav")
@@ -280,6 +290,13 @@ class DictationEngine:
         )
 
         self._on_level(0.0)
+        if self._cancelled:
+            self._cancelled = False
+            self._return_to_live = False
+            self._press_enter = False
+            self._active = False
+            self._on_state("idle", "Dictation cancelled")
+            return
         if not chunks or not heard_speech:
             self._on_state("idle", "No speech detected")
             should_return = self._return_to_live

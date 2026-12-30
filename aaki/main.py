@@ -5,15 +5,15 @@ from __future__ import annotations
 import ctypes
 import logging
 import sys
+import threading
 import time
-
-
 
 from PySide6.QtWidgets import QApplication
 
 from aaki.audio_duck import AudioDucker
 from aaki.config import ROOT_DIR, load_config
 from aaki.dictation import DictationEngine
+from aaki.form_bridge import start_bridge_server
 from aaki.hotkeys import GlobalHotkeyListener
 from aaki.orb import OrbWidget
 from aaki.reminders import ReminderManager
@@ -114,8 +114,6 @@ def main() -> int:
             time.sleep(0.30)
             dictation.start(return_to_live=True, press_enter=press_enter)
 
-        import threading
-
         threading.Thread(target=_switch, daemon=True, name="aaki-dictate-handoff").start()
 
     audio_cfg = cfg.get("audio", {}) or {}
@@ -123,8 +121,6 @@ def main() -> int:
         enabled=bool(audio_cfg.get("duck_other_apps", True)),
         duck_level=float(audio_cfg.get("duck_level", 0.22)),
     )
-
-    from aaki.form_bridge import start_bridge_server
 
     start_bridge_server()
 
@@ -173,7 +169,6 @@ def main() -> int:
 
     wake_enabled = bool(cfg.get("wake_word_enabled", True))
     aliases = list(cfg.get("wake_word_aliases") or [cfg.get("wake_word", "aaki")])
-    audio_cfg = cfg.get("audio", {}) or {}
 
     def on_offline_command(cmd: str) -> None:
         if cmd == "volume_up":
@@ -213,9 +208,18 @@ def main() -> int:
         wake.set_enabled(new_val)
         return new_val
 
+    def on_orb_click() -> None:
+        if dictation.active:
+            dictation.cancel()
+            return
+        if engine.vision_mode:
+            engine.set_vision_mode(False)
+            return
+        engine.toggle_session(send_screen=False)
+
     orb = OrbWidget(
         cfg=cfg,
-        on_toggle=lambda: engine.toggle_session(send_screen=False),
+        on_toggle=on_orb_click,
         on_screen=lambda: engine.toggle_session(send_screen=True),
         on_dictate=dictation.toggle,
         on_mute=engine.toggle_mute,
