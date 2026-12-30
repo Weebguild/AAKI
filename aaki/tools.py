@@ -340,7 +340,7 @@ class ToolExecutor:
             {"name": "close_app", "description": "Close app by name.", "parameters": {"type": "OBJECT", "properties": {"app_name": {"type": "STRING"}}, "required": ["app_name"]}},
             {"name": "open_url", "description": "Open URL in browser.", "parameters": {"type": "OBJECT", "properties": {"url": {"type": "STRING"}}, "required": ["url"]}},
             {"name": "search_youtube", "description": "Search YouTube.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]}},
-            {"name": "snap_window", "description": "Window action: focus/left/right/maximize/minimize/center/show_desktop.", "parameters": {"type": "OBJECT", "properties": {"position": {"type": "STRING"}, "title": {"type": "STRING"}}, "required": ["position"]}},
+            {"name": "snap_window", "description": "Windows app action: focus/last/list/left/right/maximize/minimize/center/show_desktop. 'last' Alt+Tabs to previously used app; 'list' lists running app windows.", "parameters": {"type": "OBJECT", "properties": {"position": {"type": "STRING"}, "title": {"type": "STRING"}}, "required": ["position"]}},
             {"name": "set_volume", "description": "Volume: up/down/mute or level 0-100.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "level": {"type": "INTEGER"}}, "required": ["action"]}},
             {"name": "set_brightness", "description": "Screen brightness 0-100.", "parameters": {"type": "OBJECT", "properties": {"level": {"type": "INTEGER"}}, "required": ["level"]}},
             {"name": "media_control", "description": "Media: play/pause/toggle/next/previous/restart/seek_forward/seek_back/now_playing/play_query.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "query": {"type": "STRING"}, "app": {"type": "STRING"}}, "required": ["action"]}},
@@ -777,34 +777,41 @@ class ToolExecutor:
         user32.keybd_event(vk_lwin, 0, _KEYEVENTF_KEYUP, 0)
         return {"ok": True, "action": "minimize_all"}
 
-    def _tool_switch_window(self, title: str) -> dict[str, Any]:
-        needle = title.strip().lower()
+    def _list_app_windows(self) -> list[tuple[int, str]]:
+        """Return visible top-level Windows app windows in MRU Z-order (skips tool overlays & AAKI)."""
         user32 = ctypes.windll.user32
-        matched_hwnd = 0
-        matched_title = ""
+        gwl_exstyle = -20
+        ws_ex_toolwindow = 0x00000080
+        skip_titles = {"program manager", "windows input experience", "settings", "aaki", "aaki launcher"}
+        items: list[tuple[int, str]] = []
 
         @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-        def enum_cb(hwnd: int, lparam: int) -> bool:
-            nonlocal matched_hwnd, matched_title
+        def enum_cb(hwnd: int, _lp: int) -> bool:
             if not user32.IsWindowVisible(hwnd):
+                return True
+            if user32.GetWindowLongW(hwnd, gwl_exstyle) & ws_ex_toolwindow:
                 return True
             length = user32.GetWindowTextLengthW(hwnd)
             if length <= 0:
                 return True
             buf = ctypes.create_unicode_buffer(length + 1)
             user32.GetWindowTextW(hwnd, buf, length + 1)
-            if needle in buf.value.lower():
-                matched_hwnd = hwnd
-                matched_title = buf.value
-                return False
+            title = buf.value.strip()
+            if not title or title.lower() in skip_titles:
+                return True
+            items.append((int(hwnd), title))
             return True
 
         user32.EnumWindows(enum_cb, 0)
-        if not matched_hwnd:
-            return {"ok": False, "error": f"No visible window matching: {title}"}
-        user32.ShowWindow(matched_hwnd, 9)  # SW_RESTORE
-        user32.SetForegroundWindow(matched_hwnd)
-        return {"ok": True, "window": matched_title}
+        return items
+
+    def _tool_switch_window(self, title: str) -> dict[str, Any]:
+        needle = title.strip().lower()
+        for hwnd, full_title in self._list_app_windows():
+            if needle in full_title.lower():
+                file_ops._force_foreground(hwnd)
+                return {"ok": True, "window": full_title}
+        return {"ok": False, "error": f"No visible window matching: {title}"}
 
     def _resolve_folder(self, folder: str) -> Path:
         home = Path.home()
@@ -1133,6 +1140,19 @@ class ToolExecutor:
         pos = position.strip().lower()
         if pos in ("show_desktop", "minimize_all"):
             return self._tool_minimize_all()
+        if pos in ("list", "running", "apps"):
+            wins = [t for _, t in self._list_app_windows()]
+            return {"ok": True, "count": len(wins), "windows": wins[:20]}
+        if pos in ("last", "previous", "prev", "back", "alt_tab", "alttab"):
+            wins = self._list_app_windows()
+            if not wins:
+                return {"ok": False, "error": "No running app windows found."}
+            fg = int(ctypes.windll.user32.GetForegroundWindow() or 0)
+            target = next(((h, t) for h, t in wins if h != fg), None)
+            if target is None:
+                return {"ok": False, "error": "No previous app window to switch to."}
+            file_ops._force_foreground(target[0])
+            return {"ok": True, "window": target[1], "action": "last"}
         if not title:
             return {"ok": False, "error": "Provide a window title."}
         if pos == "focus":
