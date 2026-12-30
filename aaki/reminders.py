@@ -28,10 +28,12 @@ def _load() -> list[dict[str, Any]]:
 
 
 def _save(items: list[dict[str, Any]]) -> None:
-    REMINDERS_PATH.write_text(
+    tmp = REMINDERS_PATH.with_suffix(".tmp")
+    tmp.write_text(
         json.dumps(items, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
+    tmp.replace(REMINDERS_PATH)
 
 
 def _parse_due(due_iso: str) -> datetime:

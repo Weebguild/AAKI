@@ -5,6 +5,7 @@ __pycache__/
 *.pyc
 notes.md
 aaki_state.json
+.duck_state.json
 aaki.log
 inspo_vision.mp4
 inspo_timer.mp4

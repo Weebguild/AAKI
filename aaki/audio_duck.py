@@ -10,14 +10,18 @@ from __future__ import annotations
 
 import atexit
 import ctypes
+import json
 import logging
 import os
 import sys
 import threading
 import uuid
 from ctypes import POINTER, byref, c_float, c_int, c_long, c_ulong, c_void_p, cast, wintypes
+from pathlib import Path
 
 log = logging.getLogger("aaki.duck")
+
+_STATE_PATH = Path(__file__).resolve().parent.parent / ".duck_state.json"
 
 
 class _GUID(ctypes.Structure):
@@ -134,14 +138,61 @@ def _set_master_volume(vol_ptr: c_void_p, level: float) -> None:
 class AudioDucker:
     """Reference-counted ducker: safe when Live and Dictation overlap briefly."""
 
-    def __init__(self, enabled: bool = True, duck_level: float = 0.22) -> None:
+    def __init__(self, enabled: bool = True, duck_level: float = 0.22, state_path: Path | None = None) -> None:
         self._enabled = bool(enabled)
         self._duck_level = max(0.05, min(0.85, float(duck_level)))
+        self._state_path = Path(state_path) if state_path is not None else _STATE_PATH
         self._lock = threading.Lock()
         self._depth = 0
         self._saved: dict[int, float] = {}
         self._own_pids = {os.getpid(), os.getppid()}
+        self._recover_stale_state()
         atexit.register(self.restore_all)
+
+    def _persist_state(self, saved: dict[int, float]) -> None:
+        try:
+            if not saved:
+                self._clear_state()
+                return
+            tmp = self._state_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({str(k): float(v) for k, v in saved.items()}), encoding="utf-8")
+            os.replace(tmp, self._state_path)
+        except Exception as exc:
+            log.warning("Failed to persist duck state: %s", exc)
+
+    def _clear_state(self) -> None:
+        try:
+            if self._state_path.exists():
+                self._state_path.unlink()
+        except Exception as exc:
+            log.warning("Failed to clear duck state: %s", exc)
+
+    def _recover_stale_state(self) -> None:
+        """Restore any sessions left ducked by a previous crash or force-kill."""
+        if not self._state_path.exists():
+            return
+        try:
+            raw = json.loads(self._state_path.read_text(encoding="utf-8"))
+            saved = {int(k): float(v) for k, v in raw.items()}
+        except Exception as exc:
+            log.warning("Could not read stale duck state: %s", exc)
+            self._clear_state()
+            return
+        if not saved:
+            self._clear_state()
+            return
+        restored = 0
+        try:
+            for pid, vol_ptr, _ in _iter_other_app_volumes(self._own_pids):
+                if pid in saved:
+                    _set_master_volume(vol_ptr, saved[pid])
+                    restored += 1
+            if restored:
+                log.info("Recovered %d stale ducked app audio session(s) on startup.", restored)
+        except Exception as exc:
+            log.warning("Stale audio restore failed: %s", exc)
+        finally:
+            self._clear_state()
 
     def acquire(self) -> None:
         if not self._enabled:
@@ -159,6 +210,7 @@ class AudioDucker:
                     _set_master_volume(vol_ptr, cur * self._duck_level)
                 self._saved = saved
                 if saved:
+                    self._persist_state(saved)
                     log.info("Ducked %d app audio session(s) to %.0f%%.", len(saved), self._duck_level * 100)
             except Exception as exc:
                 log.warning("Audio duck failed: %s", exc)
@@ -192,3 +244,5 @@ class AudioDucker:
                 log.info("Restored %d ducked app audio session(s).", restored)
         except Exception as exc:
             log.warning("Audio restore failed: %s", exc)
+        finally:
+            self._clear_state()

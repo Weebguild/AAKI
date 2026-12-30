@@ -18,6 +18,7 @@ from PIL import Image
 
 from aaki import key_pool
 from aaki.action_fx import map_tool_to_action
+from aaki.aec import AcousticEchoCanceller
 from aaki.config import build_system_instruction, get_api_keys, load_config
 from aaki.reminders import ReminderManager
 from aaki.tools import TimerManager, ToolExecutor, capture_screen_jpeg
@@ -306,8 +307,6 @@ class GeminiLiveEngine:
                 else:
                     self._on_state("error", str(last_exc)[:120])
         finally:
-            if self._ducker:
-                self._ducker.release()
             self._vision_mode = False
             if self._on_vision_change:
                 self._on_vision_change(False)
@@ -339,12 +338,22 @@ class GeminiLiveEngine:
         in_rate = int(audio_cfg.get("input_sample_rate", 16000))
         out_rate = int(audio_cfg.get("output_sample_rate", 24000))
         chunk_ms = int(audio_cfg.get("chunk_ms", 40))
+        aec_enabled = bool(audio_cfg.get("aec_enabled", True))
         echo_guard = bool(audio_cfg.get("echo_guard", True))
-        barge_in_enabled = bool(audio_cfg.get("barge_in_enabled", False))
-        barge_in_threshold = float(audio_cfg.get("barge_in_threshold", 0.35))
+        barge_in_enabled = bool(audio_cfg.get("barge_in_enabled", True))
+        barge_in_threshold = float(audio_cfg.get("barge_in_threshold", 0.28))
         idle_timeout_s = float(audio_cfg.get("idle_timeout_s", 10))
         post_task_timeout_s = float(audio_cfg.get("post_task_timeout_s", 4))
         in_block = max(256, int(in_rate * chunk_ms / 1000))
+        aec = (
+            AcousticEchoCanceller(
+                in_rate=in_rate,
+                out_rate=out_rate,
+                block_size=in_block // 2 if in_block >= 512 and in_block % 2 == 0 else 256,
+            )
+            if aec_enabled
+            else None
+        )
         self._last_activity = time.monotonic()
         self._noise_floor = 0.03
 
@@ -375,6 +384,8 @@ class GeminiLiveEngine:
         def mic_callback(indata: np.ndarray, frames: int, time_info: Any, status: Any) -> None:
             if self._muted or not self._active:
                 return
+            if aec is not None:
+                indata = aec.process(indata)
             pcm = indata.tobytes()
             level = _rms_norm(pcm)
             now = time.monotonic()
@@ -387,11 +398,17 @@ class GeminiLiveEngine:
                 if not barge_in_enabled:
                     self._barge_hits = 0
                     return
-                if level >= barge_in_threshold:
+                dt_hit = aec is not None and aec.is_double_talk and level >= (barge_in_threshold * 0.72)
+                if level >= barge_in_threshold or dt_hit:
                     self._barge_hits += 1
                     if self._barge_hits >= 2:
                         if now >= self._barge_open_until:
-                            log.info("Barge-in gate opened (level=%.2f)", level)
+                            log.info(
+                                "Barge-in gate opened (level=%.2f, aec=%s, erle=%.1fdB)",
+                                level,
+                                aec is not None,
+                                aec.erle_db if aec is not None else 0.0,
+                            )
                         self._barge_open_until = now + 1.6
                         self._last_activity = now
                 else:
@@ -481,11 +498,13 @@ class GeminiLiveEngine:
                     self._fade_gain = 1.0
                     if self._speaking:
                         self._speaking = False
-                        self._speak_end_at = time.monotonic() + 0.35
+                        self._speak_end_at = time.monotonic() + (0.10 if aec is not None else 0.35)
                         self._last_activity = time.monotonic()
                         self._on_level(0.0)
                         if self._active and not self._muted:
                             self._on_state("listening", "Listening")
+            if aec is not None:
+                aec.feed_far_end(outdata[:, 0])
 
         async with client.aio.live.connect(model=model, config=live_config) as session:
             stop_event = self._stop_event
@@ -501,215 +520,222 @@ class GeminiLiveEngine:
             self._drop_until = 0.0
             self._last_vision_thumb = None
             self._last_vision_sent_at = 0.0
+            ducked = False
             if self._ducker:
                 self._ducker.acquire()
-            log.info("Live session opened (key #%d).", self._last_key_index)
-            self._session = session
-            self._on_state("listening", "Listening")
+                ducked = True
+            try:
+                log.info("Live session opened (key #%d).", self._last_key_index)
+                self._session = session
+                self._on_state("listening", "Listening")
 
-            if self._send_screen_on_start:
-                await self._push_screen()
+                if self._send_screen_on_start:
+                    await self._push_screen()
 
-            with (
-                sd.InputStream(
-                    samplerate=in_rate,
-                    channels=1,
-                    dtype="int16",
-                    blocksize=in_block,
-                    callback=mic_callback,
-                ),
-                sd.OutputStream(
-                    samplerate=out_rate,
-                    channels=1,
-                    dtype="int16",
-                    blocksize=max(256, int(out_rate * chunk_ms / 1000)),
-                    callback=spk_callback,
-                ),
-            ):
+                with (
+                    sd.InputStream(
+                        samplerate=in_rate,
+                        channels=1,
+                        dtype="int16",
+                        blocksize=in_block,
+                        callback=mic_callback,
+                    ),
+                    sd.OutputStream(
+                        samplerate=out_rate,
+                        channels=1,
+                        dtype="int16",
+                        blocksize=max(256, int(out_rate * chunk_ms / 1000)),
+                        callback=spk_callback,
+                    ),
+                ):
 
-                async def send_loop() -> None:
-                    while self._active and not (self._stop_event and self._stop_event.is_set()):
-                        try:
-                            pcm = await asyncio.wait_for(in_queue.get(), timeout=0.15)
-                        except asyncio.TimeoutError:
-                            continue
-                        await session.send_realtime_input(
-                            audio=types.Blob(data=pcm, mime_type=f"audio/pcm;rate={in_rate}")
-                        )
-
-                async def recv_loop() -> None:
-                    while self._active and not (self._stop_event and self._stop_event.is_set()):
-                        async for msg in session.receive():
-                            if not self._active or (self._stop_event and self._stop_event.is_set()):
-                                break
-                            sc = getattr(msg, "server_content", None)
-                            if sc:
-                                if getattr(sc, "interrupted", False):
-                                    self._fading_out = True
-                                    self._clear_out_buf = True
-                                    self._drop_until = time.monotonic() + 0.22
-                                    self._clear_playback()
-                                    self._last_activity = time.monotonic()
-                                    self._on_state("listening", "Listening")
-                                mt = getattr(sc, "model_turn", None)
-                                if mt and getattr(mt, "parts", None):
-                                    now_rx = time.monotonic()
-                                    if now_rx < self._drop_until:
-                                        # Drop stale trailing audio chunks from an interrupted/stopped turn
-                                        continue
-                                    for part in mt.parts:
-                                        inline = getattr(part, "inline_data", None)
-                                        if inline and getattr(inline, "data", None):
-                                            self._fading_out = False
-                                            self._fade_gain = 1.0
-                                            self._clear_out_buf = False
-                                            self._last_activity = now_rx
-                                            self._on_state("speaking", "Speaking")
-                                            self._out_q.put(inline.data)
-                                if getattr(sc, "turn_complete", False):
-                                    self._drop_until = 0.0
-                                    self._last_activity = time.monotonic()
-                                    if self._pending_sleep:
-                                        self._pending_turn_done = True
-                                    if self._out_q.empty():
-                                        self._on_state("muted" if self._muted else "listening", "Listening")
-
-                            tc = getattr(msg, "tool_call", None)
-                            if tc and getattr(tc, "function_calls", None):
-                                self._last_activity = time.monotonic()
-                                self._on_state("thinking", "Thinking...")
-                                responses = []
-                                _QUICK_TASKS = {
-                                    "set_timer", "adjust_timer", "control_timer", "reminder",
-                                    "open_app", "open_url", "close_app", "snap_window",
-                                    "set_volume", "set_brightness", "media_control",
-                                    "power_action", "add_note", "open_path",
-                                    "clipboard_write", "search_youtube",
-                                }
-                                for fc in tc.function_calls:
-                                    if fc.name in _QUICK_TASKS and not self._vision_mode:
-                                        self._post_task_done = True
-                                    fx_act = map_tool_to_action(fc.name, dict(fc.args or {}))
-                                    if fx_act and self._on_action_fx:
-                                        self._on_action_fx(fx_act)
-                                    res = await asyncio.to_thread(
-                                        self._tools.execute, fc.name, dict(fc.args or {})
-                                    )
-                                    responses.append(
-                                        types.FunctionResponse(
-                                            id=fc.id,
-                                            name=fc.name,
-                                            response=res,
-                                        )
-                                    )
-                                await session.send_tool_response(function_responses=responses)
-                                self._drop_until = 0.0
-
-                async def idle_watchdog() -> None:
-                    spk_meter = _SpeakerPeakMeter() if bool(audio_cfg.get("ignore_speaker_audio", True)) else None
-                    spk_hang_until = 0.0
-                    try:
+                    async def send_loop() -> None:
                         while self._active and not (self._stop_event and self._stop_event.is_set()):
-                            await asyncio.sleep(0.2)
-                            now = time.monotonic()
+                            try:
+                                pcm = await asyncio.wait_for(in_queue.get(), timeout=0.15)
+                            except asyncio.TimeoutError:
+                                continue
+                            await session.send_realtime_input(
+                                audio=types.Blob(data=pcm, mime_type=f"audio/pcm;rate={in_rate}")
+                            )
 
-                            if spk_meter is not None:
-                                if spk_meter.peak() >= 0.025:
-                                    spk_hang_until = now + 0.55
-                                self._speaker_playing = now < spk_hang_until
+                    async def recv_loop() -> None:
+                        while self._active and not (self._stop_event and self._stop_event.is_set()):
+                            async for msg in session.receive():
+                                if not self._active or (self._stop_event and self._stop_event.is_set()):
+                                    break
+                                sc = getattr(msg, "server_content", None)
+                                if sc:
+                                    if getattr(sc, "interrupted", False):
+                                        self._fading_out = True
+                                        self._clear_out_buf = True
+                                        self._drop_until = time.monotonic() + 0.22
+                                        self._clear_playback()
+                                        self._last_activity = time.monotonic()
+                                        self._on_state("listening", "Listening")
+                                    mt = getattr(sc, "model_turn", None)
+                                    if mt and getattr(mt, "parts", None):
+                                        now_rx = time.monotonic()
+                                        if now_rx < self._drop_until:
+                                            # Drop stale trailing audio chunks from an interrupted/stopped turn
+                                            continue
+                                        for part in mt.parts:
+                                            inline = getattr(part, "inline_data", None)
+                                            if inline and getattr(inline, "data", None):
+                                                self._fading_out = False
+                                                self._fade_gain = 1.0
+                                                self._clear_out_buf = False
+                                                self._last_activity = now_rx
+                                                self._on_state("speaking", "Speaking")
+                                                self._out_q.put(inline.data)
+                                    if getattr(sc, "turn_complete", False):
+                                        self._drop_until = 0.0
+                                        self._last_activity = time.monotonic()
+                                        if self._pending_sleep:
+                                            self._pending_turn_done = True
+                                        if self._out_q.empty():
+                                            self._on_state("muted" if self._muted else "listening", "Listening")
 
-                            # Wait for AAKI to finish speaking its goodbye before sleeping/hiding!
-                            if self._pending_sleep:
-                                elapsed = now - self._pending_since
-                                silent_and_empty = (
-                                    not self._speaking
-                                    and self._out_q.empty()
-                                    and now >= self._speak_end_at
-                                )
-                                audio_drained = silent_and_empty and (
-                                    self._pending_turn_done or elapsed >= 2.2
-                                )
-                                timed_out = elapsed >= 6.0
-                                if audio_drained or timed_out:
-                                    should_hide = self._pending_hide
-                                    self._pending_sleep = False
-                                    self._pending_hide = False
-                                    self._pending_turn_done = False
+                                tc = getattr(msg, "tool_call", None)
+                                if tc and getattr(tc, "function_calls", None):
+                                    self._last_activity = time.monotonic()
+                                    self._on_state("thinking", "Thinking...")
+                                    responses = []
+                                    _QUICK_TASKS = {
+                                        "set_timer", "adjust_timer", "control_timer", "reminder",
+                                        "open_app", "open_url", "close_app", "snap_window",
+                                        "set_volume", "set_brightness", "media_control",
+                                        "power_action", "add_note", "open_path",
+                                        "clipboard_write", "search_youtube",
+                                    }
+                                    for fc in tc.function_calls:
+                                        if fc.name in _QUICK_TASKS and not self._vision_mode:
+                                            self._post_task_done = True
+                                        fx_act = map_tool_to_action(fc.name, dict(fc.args or {}))
+                                        if fx_act and self._on_action_fx:
+                                            self._on_action_fx(fx_act)
+                                        res = await asyncio.to_thread(
+                                            self._tools.execute, fc.name, dict(fc.args or {})
+                                        )
+                                        responses.append(
+                                            types.FunctionResponse(
+                                                id=fc.id,
+                                                name=fc.name,
+                                                response=res,
+                                            )
+                                        )
+                                    await session.send_tool_response(function_responses=responses)
+                                    self._drop_until = 0.0
+
+                    async def idle_watchdog() -> None:
+                        spk_meter = _SpeakerPeakMeter() if bool(audio_cfg.get("ignore_speaker_audio", True)) else None
+                        spk_hang_until = 0.0
+                        try:
+                            while self._active and not (self._stop_event and self._stop_event.is_set()):
+                                await asyncio.sleep(0.2)
+                                now = time.monotonic()
+
+                                if spk_meter is not None:
+                                    if spk_meter.peak() >= 0.025:
+                                        spk_hang_until = now + 0.55
+                                    self._speaker_playing = now < spk_hang_until
+
+                                # Wait for AAKI to finish speaking its goodbye before sleeping/hiding!
+                                if self._pending_sleep:
+                                    elapsed = now - self._pending_since
+                                    silent_and_empty = (
+                                        not self._speaking
+                                        and self._out_q.empty()
+                                        and now >= self._speak_end_at
+                                    )
+                                    audio_drained = silent_and_empty and (
+                                        self._pending_turn_done or elapsed >= 2.2
+                                    )
+                                    timed_out = elapsed >= 6.0
+                                    if audio_drained or timed_out:
+                                        should_hide = self._pending_hide
+                                        self._pending_sleep = False
+                                        self._pending_hide = False
+                                        self._pending_turn_done = False
+                                        self._active = False
+                                        if self._stop_event:
+                                            self._stop_event.set()
+                                        self._on_state("idle", "Idle")
+                                        if should_hide and self._on_hide_now:
+                                            self._on_hide_now()
+                                        break
+                                    continue
+
+                                if idle_timeout_s <= 0:
+                                    continue
+                                if self._speaking or not self._out_q.empty():
+                                    self._last_activity = now
+                                    continue
+                                active_timeout = post_task_timeout_s if self._post_task_done else idle_timeout_s
+                                if now - self._last_activity >= active_timeout:
+                                    log.info(
+                                        "Idle timeout (%.0fs%s) reached; closing live session to save quota.",
+                                        active_timeout,
+                                        ", post-task" if self._post_task_done else "",
+                                    )
+                                    self._post_task_done = False
                                     self._active = False
                                     if self._stop_event:
                                         self._stop_event.set()
                                     self._on_state("idle", "Idle")
-                                    if should_hide and self._on_hide_now:
-                                        self._on_hide_now()
                                     break
-                                continue
+                        finally:
+                            self._speaker_playing = False
+                            if spk_meter is not None:
+                                spk_meter.close()
 
-                            if idle_timeout_s <= 0:
+                    async def vision_loop() -> None:
+                        while self._active and not stop_event.is_set():
+                            await asyncio.sleep(8.0)
+                            if not (self._vision_mode and self._active):
                                 continue
-                            if self._speaking or not self._out_q.empty():
-                                self._last_activity = now
-                                continue
-                            active_timeout = post_task_timeout_s if self._post_task_done else idle_timeout_s
-                            if now - self._last_activity >= active_timeout:
-                                log.info(
-                                    "Idle timeout (%.0fs%s) reached; closing live session to save quota.",
-                                    active_timeout,
-                                    ", post-task" if self._post_task_done else "",
+                            try:
+                                jpeg = await asyncio.to_thread(capture_screen_jpeg)
+                                # Fast 16x16 thumbnail diff: skip unchanged frames to save Vision tokens
+                                with Image.open(io.BytesIO(jpeg)) as im:
+                                    thumb = np.asarray(im.convert("L").resize((16, 16)), dtype=np.float32)
+                                now = time.monotonic()
+                                diff = (
+                                    float(np.mean(np.abs(thumb - self._last_vision_thumb)))
+                                    if self._last_vision_thumb is not None
+                                    else 999.0
                                 )
-                                self._post_task_done = False
-                                self._active = False
-                                if self._stop_event:
-                                    self._stop_event.set()
-                                self._on_state("idle", "Idle")
-                                break
-                    finally:
-                        self._speaker_playing = False
-                        if spk_meter is not None:
-                            spk_meter.close()
+                                heartbeat_due = (now - self._last_vision_sent_at) >= 30.0
+                                if diff < 2.5 and not heartbeat_due:
+                                    continue
+                                self._last_vision_thumb = thumb
+                                self._last_vision_sent_at = now
+                                if self._session and self._active:
+                                    await self._session.send_realtime_input(
+                                        media=types.Blob(data=jpeg, mime_type="image/jpeg")
+                                    )
+                                    log.info("Sent screen snapshot (%d bytes, diff=%.1f)", len(jpeg), diff)
+                            except Exception as exc:
+                                log.warning("Vision snapshot skipped: %s", exc)
 
-                async def vision_loop() -> None:
-                    while self._active and not stop_event.is_set():
-                        await asyncio.sleep(8.0)
-                        if not (self._vision_mode and self._active):
-                            continue
-                        try:
-                            jpeg = await asyncio.to_thread(capture_screen_jpeg)
-                            # Fast 16x16 thumbnail diff: skip unchanged frames to save Vision tokens
-                            with Image.open(io.BytesIO(jpeg)) as im:
-                                thumb = np.asarray(im.convert("L").resize((16, 16)), dtype=np.float32)
-                            now = time.monotonic()
-                            diff = (
-                                float(np.mean(np.abs(thumb - self._last_vision_thumb)))
-                                if self._last_vision_thumb is not None
-                                else 999.0
-                            )
-                            heartbeat_due = (now - self._last_vision_sent_at) >= 30.0
-                            if diff < 2.5 and not heartbeat_due:
-                                continue
-                            self._last_vision_thumb = thumb
-                            self._last_vision_sent_at = now
-                            if self._session and self._active:
-                                await self._session.send_realtime_input(
-                                    media=types.Blob(data=jpeg, mime_type="image/jpeg")
-                                )
-                                log.info("Sent screen snapshot (%d bytes, diff=%.1f)", len(jpeg), diff)
-                        except Exception as exc:
-                            log.warning("Vision snapshot skipped: %s", exc)
+                    send_task = asyncio.create_task(send_loop())
+                    recv_task = asyncio.create_task(recv_loop())
+                    idle_task = asyncio.create_task(idle_watchdog())
+                    vision_task = asyncio.create_task(vision_loop())
+                    stop_task = asyncio.create_task(stop_event.wait())
 
-                send_task = asyncio.create_task(send_loop())
-                recv_task = asyncio.create_task(recv_loop())
-                idle_task = asyncio.create_task(idle_watchdog())
-                vision_task = asyncio.create_task(vision_loop())
-                stop_task = asyncio.create_task(stop_event.wait())
-
-                done, pending = await asyncio.wait(
-                    {send_task, recv_task, idle_task, vision_task, stop_task},
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                for task in pending:
-                    task.cancel()
-                await asyncio.gather(*pending, return_exceptions=True)
-            log.info("Live session closed (duration=%.1fs).", time.monotonic() - opened_at)
+                    done, pending = await asyncio.wait(
+                        {send_task, recv_task, idle_task, vision_task, stop_task},
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    for task in pending:
+                        task.cancel()
+                    await asyncio.gather(*pending, return_exceptions=True)
+                log.info("Live session closed (duration=%.1fs).", time.monotonic() - opened_at)
+            finally:
+                self._session = None
+                if ducked and self._ducker:
+                    self._ducker.release()
 
         if self._active:
             self._on_state("idle", "Idle")

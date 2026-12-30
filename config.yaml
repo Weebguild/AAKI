@@ -38,11 +38,13 @@ audio:
   # Ignore wake word whenever laptop speakers are playing audio (videos, music, calls).
   # Uses zero-dep Windows WASAPI peak meter; set false on headphones if desired.
   ignore_speaker_audio: true
-  # Smart echo guard: blocks laptop speaker echo while AAKI talks so it never cuts itself off.
-  # On headphones, set echo_guard: false (or barge_in_enabled: true) to talk over AAKI hands-free.
+  # Pure-NumPy Acoustic Echo Cancellation: cancels AAKI's own speaker voice from the mic
+  # in real time for cleaner full-duplex listening and hands-free barge-in.
+  aec_enabled: true
+  # Smart echo guard fallback when aec_enabled is false (blocks speaker echo while AAKI talks).
   echo_guard: true
-  barge_in_enabled: false
-  barge_in_threshold: 0.35
+  barge_in_enabled: true
+  barge_in_threshold: 0.28
   # Seconds of real silence before closing Gemini Live (orb stays visible for timers/pins).
   idle_timeout_s: 8
   # Shorter follow-up window right after completing a task like setting a timer (saves quota!).
