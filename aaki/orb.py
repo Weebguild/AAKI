@@ -404,8 +404,11 @@ class OrbWidget(QWidget):
         return icon
 
     def _setup_tray(self) -> None:
-        if not QSystemTrayIcon.isSystemTrayAvailable():
+        import os
+
+        if os.environ.get("AAKI_MANAGED_TRAY") == "1" or not QSystemTrayIcon.isSystemTrayAvailable():
             self._tray = None
+            self.setWindowIcon(self._build_tray_icon())
             return
         icon = self._build_tray_icon()
         self.setWindowIcon(icon)

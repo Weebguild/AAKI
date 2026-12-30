@@ -54,10 +54,13 @@ def _start_aaki() -> None:
     if _is_aaki_running():
         return
     exe = str(PYTHONW if PYTHONW.exists() else Path(sys.executable))
+    env = os.environ.copy()
+    env["AAKI_MANAGED_TRAY"] = "1"
     creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
     subprocess.Popen(
         [exe, "-m", "aaki.main"],
         cwd=str(ROOT_DIR),
+        env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
