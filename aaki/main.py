@@ -210,7 +210,7 @@ def main() -> int:
 
     def on_orb_click() -> None:
         if dictation.active:
-            dictation.cancel()
+            dictation.stop()
             return
         if engine.vision_mode:
             engine.set_vision_mode(False)
