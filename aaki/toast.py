@@ -45,10 +45,11 @@ def show_reminder_toast(
     if toaster is None:
         return False
     try:
-        from windows_toasts import Toast, ToastButton, ToastDisplayImage
+        from windows_toasts import Toast, ToastAudio, ToastButton, ToastDisplayImage
 
         toast = Toast()
         toast.text_fields = ["AAKI Reminder", text.strip()]
+        toast.audio = ToastAudio(silent=True)  # reminder.mp3 plays cleanly via QMediaPlayer
         if _LOGO_PATH.exists():
             try:
                 toast.AddImage(ToastDisplayImage.fromPath(str(_LOGO_PATH)))

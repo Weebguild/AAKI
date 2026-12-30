@@ -452,6 +452,14 @@ class OrbWidget(QWidget):
         if self._sound_path.exists():
             self._player.setSource(QUrl.fromLocalFile(str(self._sound_path)))
 
+        self._reminder_sound_path = ROOT_DIR / "reminder.mp3"
+        self._reminder_audio_out = QAudioOutput(self)
+        self._reminder_audio_out.setVolume(0.9)
+        self._reminder_player = QMediaPlayer(self)
+        self._reminder_player.setAudioOutput(self._reminder_audio_out)
+        if self._reminder_sound_path.exists():
+            self._reminder_player.setSource(QUrl.fromLocalFile(str(self._reminder_sound_path)))
+
     def _play_alert_sound(self) -> None:
         if self._sound_path.exists():
             self._player.setPosition(0)
@@ -459,13 +467,24 @@ class OrbWidget(QWidget):
         else:
             QApplication.beep()
 
+    def _play_reminder_sound(self) -> None:
+        if self._reminder_sound_path.exists():
+            self._reminder_player.setPosition(0)
+            self._reminder_player.play()
+        else:
+            self._play_alert_sound()
+
     def _on_timer_done(self, label: str) -> None:
         self.appear()
         self._timer_hold_until = time.monotonic() + 1.1
         self._idle_since = time.monotonic()
-        self._play_alert_sound()
+        is_reminder = label.startswith("Reminder:")
+        if is_reminder:
+            self._play_reminder_sound()
+        else:
+            self._play_alert_sound()
         self.setToolTip(f"AAKI — {label} done!")
-        if self._tray is not None and label.startswith("Reminder:"):
+        if self._tray is not None and is_reminder:
             self._tray.showMessage("AAKI Reminder", label[9:].strip(), QSystemTrayIcon.MessageIcon.Information, 6000)
 
     def _tick(self) -> None:
