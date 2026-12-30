@@ -167,6 +167,18 @@ def _apply_chat_polish(text: str, app_mode: str) -> str:
     return text
 
 
+def _encode_audio(pcm_int16: np.ndarray, sample_rate: int = _SAMPLE_RATE) -> tuple[bytes, str, str]:
+    """Encode 16 kHz mono PCM to lossless FLAC (smaller & faster upload), with WAV fallback."""
+    try:
+        import soundfile as sf
+
+        buf = io.BytesIO()
+        sf.write(buf, pcm_int16, sample_rate, format="FLAC", subtype="PCM_16")
+        return buf.getvalue(), "audio.flac", "audio/flac"
+    except Exception:
+        return _pcm_to_wav_bytes(pcm_int16, sample_rate), "audio.wav", "audio/wav"
+
+
 def _pcm_to_wav_bytes(pcm_int16: np.ndarray, sample_rate: int = _SAMPLE_RATE) -> bytes:
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
@@ -309,7 +321,7 @@ class DictationEngine:
     def stop(self) -> None:
         self._stop_event.set()
 
-    def _transcribe_groq(self, wav_bytes: bytes, vocab: str) -> str:
+    def _transcribe_groq(self, audio_bytes: bytes, filename: str, mime: str, vocab: str) -> str:
         groq_key = get_groq_api_key()
         if not groq_key:
             return ""
@@ -325,7 +337,7 @@ class DictationEngine:
         resp = client.post(
             _GROQ_URL,
             headers={"Authorization": f"Bearer {groq_key}"},
-            files={"file": ("audio.wav", wav_bytes, "audio/wav")},
+            files={"file": (filename, audio_bytes, mime)},
             data=data,
         )
         if resp.status_code != 200:
@@ -333,15 +345,19 @@ class DictationEngine:
         text = (resp.json().get("text") or "").strip()
         if text:
             log.info(
-                "Dictation transcribed with %s (Groq, %d chars, %.2fs).",
+                "Dictation transcribed with %s (Groq, %s, %.0f KB, %d chars, %.2fs).",
                 _GROQ_MODEL,
+                filename.rsplit(".", 1)[-1],
+                len(audio_bytes) / 1024.0,
                 len(text),
                 time.monotonic() - t0,
             )
         return text
 
-    def _transcribe_gemini(self, wav_bytes: bytes, app_title: str, app_mode: str, vocab: str) -> str:
-        audio_part = types.Part.from_bytes(data=wav_bytes, mime_type="audio/wav")
+    def _transcribe_gemini(
+        self, audio_bytes: bytes, mime: str, app_title: str, app_mode: str, vocab: str
+    ) -> str:
+        audio_part = types.Part.from_bytes(data=audio_bytes, mime_type=mime)
         prompt = _build_gemini_prompt(app_title, app_mode, vocab)
         gen_cfg = types.GenerateContentConfig(
             temperature=0.0,
@@ -433,16 +449,18 @@ class DictationEngine:
             log.warning("Self-correction skipped (%s); keeping raw transcript.", exc)
         return text
 
-    def _transcribe(self, wav_bytes: bytes, app_title: str, app_mode: str) -> str:
+    def _transcribe(
+        self, audio_bytes: bytes, filename: str, mime: str, app_title: str, app_mode: str
+    ) -> str:
         vocab = _build_dictionary_hint()
         if get_groq_api_key():
             try:
-                text = self._transcribe_groq(wav_bytes, vocab)
+                text = self._transcribe_groq(audio_bytes, filename, mime, vocab)
                 if text:
                     return self._apply_self_correction_groq(text)
             except Exception as exc:
                 log.warning("Groq dictation failed; falling back to Gemini Flash: %s", exc)
-        return self._transcribe_gemini(wav_bytes, app_title, app_mode, vocab)
+        return self._transcribe_gemini(audio_bytes, mime, app_title, app_mode, vocab)
 
     def _run(self) -> None:
         chunks: list[np.ndarray] = []
@@ -535,8 +553,8 @@ class DictationEngine:
         app_title, app_mode = _get_active_app_mode()
         self._on_state("thinking", "Transcribing…")
         try:
-            wav_bytes = _pcm_to_wav_bytes(pcm, _SAMPLE_RATE)
-            text = self._transcribe(wav_bytes, app_title, app_mode)
+            audio_bytes, filename, mime = _encode_audio(pcm, _SAMPLE_RATE)
+            text = self._transcribe(audio_bytes, filename, mime, app_title, app_mode)
         except Exception as exc:
             log.exception("Dictation transcription failed: %s", exc)
             msg = (
