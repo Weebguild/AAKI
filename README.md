@@ -86,7 +86,7 @@ Procedural HiDPI shaders in pure NumPy—no videos, no image sequences, silky-sm
 | **Web & Weather** | *"Search the web for..."*, *"What's the weather?"*, *"Check CPU, RAM & battery"* |
 | **Gmail (safe)** | *"Check my inbox"*, *"Search emails from..."*, *"Draft an email to..."* — **never sends automatically** |
 | **Phone Link** | *"Open my phone"*, *"Call Mom"* (confirms first), *"Text Sam running late"* (pre-fills only), *"Save Mom's number as..."* |
-| **Files & Dictation** | *"Open Downloads"*, *"Find resume in Downloads"*, *"Explain what I just copied"*, *"Type hi in the message box"* (Vision clicks the box, asks before sending if a Send button is visible), *"Clear / undo / delete last word"*, *"Go into dictation mode"* (~1s silence stop, cleans fillers, end with *"send it"* to press Enter, auto-returns to live after chime) |
+| **Files & Dictation** | *"Open Downloads"* (focuses Explorer), *"Copy / cut the latest entry"*, *"Paste / move it to Desktop"*, *"Find resume in Downloads"*, *"Type hi in the message box"* (Vision clicks the box, asks before sending if a Send button is visible), *"Clear / undo / delete last word"*, *"Go into dictation mode"* (Groq Whisper Turbo + FLAC, strict self-correction, chime & auto-hide on hotkey) |
 | **Profile & Forms** | *"Save my GitHub link to my profile"*, *"What's in my profile?"*, *"Fill this form"* / *"Undo that form"* / *"What fields are on this form?"* (Zen/Firefox WebExtension in `extension/` with ON/OFF badge, popup buttons, combobox/radio/checkbox support, skips already-filled fields, never auto-submits) |
 | **Timers** | *"Set a 5-min timer"*, *"Add 2 min"*, *"Take off 30 s"*, *"Pause / resume / cancel"* — plays `timer_complete.mp3` at `0` |
 | **Reminders** | *"Every weekday at 9 AM stretch"*, *"Drink water every 2h, high priority"*, *"Snooze 15 min"*, *"What's due today?"*, *"Mark water done"*, *"Clear done"* |
@@ -124,7 +124,8 @@ aaki/
   screen_text.py     Vision-targeted text box locator, click & edit helpers
   wakeword.py        Energy-gated offline Vosk wake-word listener
   hotkeys.py         Native Win32 global hotkeys
-  tools.py           All 38 tool declarations and handlers
+  tools.py           All 39 tool declarations and handlers
+  file_ops.py        Explorer foreground focus & real CF_HDROP copy/cut/paste/move
   profile.py         Git-ignored local profile.json vault with safety guards
   form_bridge.py     Localhost-only DOM form-filling bridge for Zen/Firefox
   gmail_tool.py      Read & draft-only IMAP Gmail helper

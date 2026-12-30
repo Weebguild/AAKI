@@ -148,6 +148,10 @@
 [FILES, FOLDERS & CLIPBOARD]
   - Open folders:    "Open Downloads / Documents / Desktop / Pictures / AAKI"
   - Search files:    "Find files named resume in Downloads"
+  - File concierge:  "Open Downloads" (brings Explorer to the front in focus) /
+                     "Copy the latest entry" / "Cut the latest entry" (real
+                     Windows CF_HDROP clipboard — Ctrl+V works anywhere too!) /
+                     "Paste it in Desktop" / "Move the latest download to ..."
   - Clipboard read:  "Explain what I just copied" / "Rewrite my clipboard"
   - Clipboard write: "Copy that to my clipboard" / "Paste that here" /
                      "Type hi in the message box" (Vision finds & clicks the box
