@@ -13,6 +13,7 @@ import json
 import logging
 import mimetypes
 import queue
+import re
 import threading
 import time
 import uuid
@@ -184,6 +185,150 @@ def _resolve_resume_file(raw_path: str) -> dict[str, str] | None:
     }
 
 
+_SENSITIVE_RE = re.compile(
+    r"\b(?:password|passcode|passwd|otp|one[- ]time|cvv|cvc|card\s*number|credit\s*card|debit\s*card|aadhaar|aadhar|ssn|social\s*security|pan\s*number)\b",
+    re.IGNORECASE,
+)
+_RESUME_LABEL_RE = re.compile(r"\b(?:resume|cv|curriculum\s*vitae)\b", re.IGNORECASE)
+_NON_RESUME_FILE_RE = re.compile(r"\b(?:photo|picture|image|avatar|selfie|passport|id\s*proof|license|signature|cover\s*letter)\b", re.IGNORECASE)
+
+# Ordered most-specific -> general so e.g. 'first name' beats 'full name' and 'postal code' beats 'state'.
+_LOCAL_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("first_name", re.compile(r"\b(?:first|given|fname)\b", re.I)),
+    ("last_name", re.compile(r"\b(?:last|surname|family|lname)\b", re.I)),
+    ("full_name", re.compile(r"\b(?:full\s*name|your\s*name|applicant\s*name|candidate\s*name|^name$)\b", re.I)),
+    ("email", re.compile(r"\b(?:e[- ]?mail)\b", re.I)),
+    ("phone", re.compile(r"\b(?:phone|mobile|tel|whatsapp|contact\s*number|cell)\b", re.I)),
+    ("dob", re.compile(r"\b(?:date\s*of\s*birth|birth\s*date|dob|birthday)\b", re.I)),
+    ("gender", re.compile(r"\b(?:gender|sex)\b", re.I)),
+    ("links.github", re.compile(r"\b(?:github)\b", re.I)),
+    ("links.linkedin", re.compile(r"\b(?:linkedin)\b", re.I)),
+    ("links.portfolio", re.compile(r"\b(?:portfolio|personal\s*site|website)\b", re.I)),
+    ("address.postal_code", re.compile(r"\b(?:postal|pin\s*code|pincode|zip\s*code|zipcode|zip)\b", re.I)),
+    ("address.city", re.compile(r"\b(?:city|town)\b", re.I)),
+    ("address.state", re.compile(r"\b(?:state|province|region)\b", re.I)),
+    ("address.country", re.compile(r"\b(?:country|nation)\b", re.I)),
+    ("address.line2", re.compile(r"\b(?:address\s*line\s*2|apt|apartment|suite|landmark)\b", re.I)),
+    ("address.line1", re.compile(r"\b(?:street\s*address|address\s*line\s*1|street)\b", re.I)),
+    ("education.graduation_year", re.compile(r"\b(?:grad(?:uation)?\s*year|passing\s*year|year\s*of\s*pass(?:ing)?|class\s*of)\b", re.I)),
+    ("education.degree", re.compile(r"\b(?:degree|qualification|diploma)\b", re.I)),
+    ("education.major", re.compile(r"\b(?:major|branch|specialization|stream|field\s*of\s*study)\b", re.I)),
+    ("education.institution", re.compile(r"\b(?:college|university|institution|school|alma\s*mater)\b", re.I)),
+    ("work.experience_years", re.compile(r"\b(?:years?\s*of\s*experience|experience\s*years|total\s*experience)\b", re.I)),
+    ("work.company", re.compile(r"\b(?:company|employer|organization|current\s*company)\b", re.I)),
+    ("work.role", re.compile(r"\b(?:job\s*title|role|position|designation)\b", re.I)),
+    ("skills", re.compile(r"\b(?:skills|tech\s*stack|technologies)\b", re.I)),
+    ("bio", re.compile(r"\b(?:bio|about\s*you|summary|short\s*intro)\b", re.I)),
+)
+_FULL_ADDR_RE = re.compile(r"\b(?:current\s*address|full\s*address|mailing\s*address|residential\s*address|address)\b", re.I)
+
+
+def _match_select_option(options: list[dict[str, Any]], want: str) -> str | None:
+    target = want.strip().lower()
+    if not target:
+        return None
+    for opt in options:
+        txt = str(opt.get("text") or "").strip()
+        if txt.lower() == target:
+            return txt
+    for opt in options:
+        val = str(opt.get("value") or "").strip()
+        txt = str(opt.get("text") or "").strip()
+        if val.lower() == target and txt:
+            return txt
+    for opt in options:
+        txt = str(opt.get("text") or "").strip()
+        if target in txt.lower() and txt and not txt.lower().startswith("select"):
+            return txt
+    return None
+
+
+def _compose_full_address(profile: dict[str, str]) -> str:
+    parts = [
+        profile.get("address.line1", ""),
+        profile.get("address.line2", ""),
+        profile.get("address.city", ""),
+        profile.get("address.state", ""),
+        profile.get("address.postal_code", ""),
+        profile.get("address.country", ""),
+    ]
+    return ", ".join(p.strip() for p in parts if p and p.strip())
+
+
+def _match_fields_locally(
+    fields: list[dict[str, Any]],
+    profile: dict[str, str],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Deterministic 1Password-style local matcher (<1 ms, 0 tokens).
+
+    Returns (matched_assignments, unmatched_fields_for_llm).
+    """
+    matched: list[dict[str, Any]] = []
+    unmatched: list[dict[str, Any]] = []
+    full_addr = _compose_full_address(profile)
+
+    for f in fields:
+        idx = f.get("idx")
+        if idx is None:
+            continue
+        ftype = str(f.get("type") or "").lower()
+        tag = str(f.get("tag") or "").lower()
+        label = str(f.get("label") or "").strip()
+        name = str(f.get("name") or "").strip()
+        placeholder = str(f.get("placeholder") or "").strip()
+        haystack = " | ".join(x for x in (label, name, placeholder) if x)
+
+        if _SENSITIVE_RE.search(haystack):
+            continue
+
+        # Resume / CV file inputs: attach locally only if clearly Resume/CV.
+        if ftype == "file":
+            if profile.get("resume_path") and _RESUME_LABEL_RE.search(haystack) and not _NON_RESUME_FILE_RE.search(haystack):
+                matched.append({"idx": int(idx), "label": label or name or "Resume", "value": "__RESUME__", "confidence": 0.99})
+            continue
+
+        # Radio buttons (e.g. Gender: Male / Female / Other)
+        if ftype == "radio":
+            opt_val = str(f.get("option_value") or "").strip().lower()
+            gender = profile.get("gender", "").strip().lower()
+            if gender and opt_val and (opt_val == gender or label.lower() == gender) and _LOCAL_RULES[6][1].search(haystack):
+                matched.append({"idx": int(idx), "label": label or opt_val, "value": "true", "confidence": 0.96})
+                continue
+            unmatched.append(f)
+            continue
+
+        # Exact input[type="email"] / [type="tel"] shortcut
+        cand_key: str | None = None
+        if ftype == "email" and profile.get("email"):
+            cand_key = "email"
+        elif ftype == "tel" and profile.get("phone"):
+            cand_key = "phone"
+        else:
+            for pkey, pat in _LOCAL_RULES:
+                if pat.search(haystack):
+                    cand_key = pkey
+                    break
+
+        value = profile.get(cand_key, "") if cand_key else ""
+        if not value and full_addr and _FULL_ADDR_RE.search(haystack) and (tag == "textarea" or not cand_key):
+            value = full_addr
+
+        if not value:
+            unmatched.append(f)
+            continue
+
+        if tag == "select":
+            opt_text = _match_select_option(f.get("options") or [], value)
+            if not opt_text:
+                unmatched.append(f)
+                continue
+            value = opt_text
+
+        matched.append({"idx": int(idx), "label": label or name or cand_key or ftype, "value": value, "confidence": 0.95})
+
+    return matched, unmatched
+
+
 def _map_fields_with_gemini(
     fields: list[dict[str, Any]],
     profile: dict[str, str],
@@ -293,15 +438,31 @@ def fill_active_form(mode: str = "fill", overwrite: bool = False) -> dict[str, A
             "error": "Your profile.json is empty. Tell me your details (e.g. name, email, phone) or edit profile.json first.",
         }
 
-    try:
-        assignments = _map_fields_with_gemini(fields, prof)
-    except Exception as exc:
-        msg = (
-            key_pool.quota_exhausted_message(_MODELS[0])
-            if key_pool.is_quota_error(exc)
-            else f"Failed to map form fields: {exc}"
-        )
-        return {"ok": False, "error": msg}
+    local_matches, unmatched = _match_fields_locally(fields, prof)
+    llm_matches: list[dict[str, Any]] = []
+    if unmatched:
+        try:
+            llm_matches = _map_fields_with_gemini(unmatched, prof)
+        except Exception as exc:
+            # Never fail a form fill if our local 0-token matcher already nailed fields!
+            if local_matches:
+                log.warning("Gemini fallback skipped (%s); proceeding with %d local matches.", exc, len(local_matches))
+            else:
+                msg = (
+                    key_pool.quota_exhausted_message(_MODELS[0])
+                    if key_pool.is_quota_error(exc)
+                    else f"Failed to map form fields: {exc}"
+                )
+                return {"ok": False, "error": msg}
+
+    assignments = local_matches + llm_matches
+    log.info(
+        "Form mapped locally=%d/%d (0 tokens), gemini=%d (unmatched=%d).",
+        len(local_matches),
+        len(fields),
+        len(llm_matches),
+        len(unmatched),
+    )
 
     if not assignments:
         return {
