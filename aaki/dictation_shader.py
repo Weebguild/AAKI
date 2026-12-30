@@ -188,8 +188,11 @@ class AsciiDictationShader:
                     self._chars[key] = _pick_char(glv, n)
                 ch = self._chars[key]
 
-                # Pure monochrome bone-white (#f4f4f4) matching GlyphMound.
-                p.setPen(QColor(244, 244, 244, alpha))
+                # Poppy bone-white (#FFFFFF core, #F4F4F0 edge) matching approved stream preview.
+                if glv > 0.66:
+                    p.setPen(QColor(255, 255, 255, min(255, int(alpha * 1.12))))
+                else:
+                    p.setPen(QColor(244, 244, 240, alpha))
                 p.drawText(QPointF(gx - fm.horizontalAdvance(ch) * 0.5, gy + ascent_off), ch)
 
         # Curved particle peel-off streaks after paste.
@@ -232,7 +235,7 @@ class AsciiDictationShader:
         out = QPainter(self._buf)
         out.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         out.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
-        out.setOpacity(0.34 + 0.24 * paste_bloom)
+        out.setOpacity(0.46 + 0.24 * paste_bloom)
         out.drawImage(self._buf.rect(), self._glow)
         out.end()
         return self._buf

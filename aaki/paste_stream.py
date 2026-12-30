@@ -1,10 +1,10 @@
-"""Ultra-light pure transparent directional ASCII whisper firing toward the text field.
+"""Approved converging fluid-resistance ASCII stream firing from AAKI's orb toward the text field.
 
-Zero box, zero background, zero readable-word truncation:
-  - Compact 176x176 px click-through surface centered on the orb.
-  - Aims strictly in the direction of the active window/text field (atan2).
-  - Pure monochrome bone-white (#f4f4f4) illegible ASCII glyphs drift and taper
-    cleanly outward over ~0.58 s (<0.4 ms/frame, 0% CPU when idle).
+Exact 1:1 port of the approved preview:
+  - 3-stage fluidEase(): viscous pull-away -> elastic snap-release -> laminar converge.
+  - Wide release off the orb's front hemisphere pinching cleanly to a narrow tip.
+  - Poppy bone-white (#FFFFFF bold core + #F4F4F0 edge) with pre-rendered soft glow sprites
+    and subtle additive neck haze. Zero box, zero background, 0% CPU when hidden.
 """
 
 from __future__ import annotations
@@ -17,10 +17,13 @@ import time
 from typing import Any
 
 from PySide6.QtCore import QPoint, QPointF, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QPainter
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QApplication, QWidget
 
-_GLYPHS = ".,:;~-=+/\\|()[]1ijlftxvnz#%@*"
+_TIER_EDGE = ".,:;~-"
+_TIER_MID = "()/|1ijltfxvnz"
+_TIER_CORE = "*#%&8$@"
+_ALL_GLYPHS = _TIER_EDGE + _TIER_MID + _TIER_CORE
 
 
 class _RECT(ctypes.Structure):
@@ -30,7 +33,7 @@ class _RECT(ctypes.Structure):
 def _direction_angle_from_orb(orb_center: QPoint, dpr: float) -> float:
     """Return unit direction angle (radians) from the orb toward the active foreground window."""
     if sys.platform != "win32":
-        return math.pi  # default left
+        return math.pi
     user32 = ctypes.windll.user32
     hwnd = user32.GetForegroundWindow()
     if hwnd:
@@ -42,7 +45,6 @@ def _direction_angle_from_orb(orb_center: QPoint, dpr: float) -> float:
             dy = ty - orb_center.y()
             if math.hypot(dx, dy) > 12.0:
                 return math.atan2(dy, dx)
-    # Fallback: aim toward screen center
     scr = QApplication.primaryScreen()
     if scr:
         c = scr.geometry().center()
@@ -70,12 +72,37 @@ def _apply_clickthrough(hwnd: int) -> None:
     )
 
 
-def _clamp01(v: float) -> float:
-    return 0.0 if v < 0.0 else (1.0 if v > 1.0 else v)
+def _fluid_ease(u: float) -> float:
+    """Sticky viscous pull-away -> elastic snap-release -> calm laminar converge."""
+    if u < 0.28:
+        k = u / 0.28
+        return 0.11 * (k * k)
+    if u < 0.62:
+        k = (u - 0.28) / 0.34
+        return 0.11 + 0.58 * (0.5 - 0.5 * math.cos(k * math.pi))
+    k = (u - 0.62) / 0.38
+    return 0.69 + 0.31 * (1.0 - (1.0 - k) ** 2.6)
+
+
+def _make_glow_sprite(size: int = 22) -> QPixmap:
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    c = size * 0.5
+    grad = QRadialGradient(c, c, c)
+    grad.setColorAt(0.0, QColor(255, 255, 255, 225))
+    grad.setColorAt(0.32, QColor(255, 255, 255, 110))
+    grad.setColorAt(1.0, QColor(255, 255, 255, 0))
+    p.setBrush(grad)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.drawEllipse(QPointF(c, c), c, c)
+    p.end()
+    return pm
 
 
 class PasteStreamOverlay(QWidget):
-    """Tiny transparent click-through directional ASCII whisper firing toward the text field."""
+    """Frameless transparent converging fluid ASCII stream fired toward the active text box."""
 
     stream_requested = Signal(QPoint, str)
 
@@ -91,16 +118,22 @@ class PasteStreamOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
 
-        self._size = 196
-        self._font = QFont("Consolas")
-        self._font.setStyleHint(QFont.StyleHint.Monospace)
-        self._font.setPixelSize(10)
-        self._font.setWeight(QFont.Weight.DemiBold)
-        self._rng = random.Random()
+        self._glow = _make_glow_sprite(22)
+        self._font_core = QFont("Consolas")
+        self._font_core.setStyleHint(QFont.StyleHint.Monospace)
+        self._font_core.setPixelSize(11)
+        self._font_core.setWeight(QFont.Weight.Bold)
+        self._font_edge = QFont("Consolas")
+        self._font_edge.setStyleHint(QFont.StyleHint.Monospace)
+        self._font_edge.setPixelSize(9)
+        self._font_edge.setWeight(QFont.Weight.Medium)
 
-        self._grains: list[dict[str, Any]] = []
+        self._rng = random.Random()
+        self._particles: list[dict[str, Any]] = []
+        self._orb_local = QPointF(0.0, 0.0)
+        self._ang = math.pi
         self._t0 = 0.0
-        self._total_dur = 0.65
+        self._total_dur = 1.24
 
         self._anim = QTimer(self)
         self._anim.setInterval(16)
@@ -112,37 +145,55 @@ class PasteStreamOverlay(QWidget):
             (s for s in QApplication.screens() if s.geometry().contains(orb_global_center)),
             QApplication.primaryScreen(),
         )
-        dpr = max(1.0, float(scr.devicePixelRatio())) if scr else 1.0
+        if not scr:
+            return
+        geo = scr.geometry()
+        dpr = max(1.0, float(scr.devicePixelRatio()))
         ang = _direction_angle_from_orb(orb_global_center, dpr)
+        self._ang = ang
 
-        half = self._size // 2
-        self.setGeometry(QRect(orb_global_center.x() - half, orb_global_center.y() - half, self._size, self._size))
+        # Tight bounding box strictly covering the cone from orb -> tip (+padding).
+        max_reach = 290.0
+        sx = float(orb_global_center.x())
+        sy = float(orb_global_center.y())
+        ex = sx + math.cos(ang) * max_reach
+        ey = sy + math.sin(ang) * max_reach
+        pad = 66
+        bx0 = max(geo.left(), int(min(sx, ex)) - pad)
+        by0 = max(geo.top(), int(min(sy, ey)) - pad)
+        bx1 = min(geo.right(), int(max(sx, ex)) + pad)
+        by1 = min(geo.bottom(), int(max(sy, ey)) + pad)
+        bbox = QRect(bx0, by0, max(120, bx1 - bx0), max(120, by1 - by0))
+        self.setGeometry(bbox)
+        self._orb_local = QPointF(sx - bbox.left(), sy - bbox.top())
 
-        # Build a tight, organic cone of illegible bone-white ASCII glyphs shooting outward.
-        self._grains.clear()
-        for i in range(28):
-            spread = self._rng.gauss(0.0, 0.24)
-            ga = ang + spread
-            r_start = self._rng.uniform(22.0, 32.0)
-            r_end = self._rng.uniform(54.0, 92.0)
-            self._grains.append(
-                {
-                    "ang": ga,
-                    "r0": r_start,
-                    "r1": r_end,
-                    "born": self._rng.uniform(0.0, 0.16),
-                    "dur": self._rng.uniform(0.32, 0.48),
-                    "ch": self._rng.choice(_GLYPHS),
-                    "flip_at": self._rng.uniform(0.06, 0.12),
-                }
-            )
-        self._total_dur = 0.66
-
+        # Show & realize HWND BEFORE stamping t=0 so frame 1 is always u=0.0.
         if not self.isVisible():
+            self._particles.clear()
             self.show()
             _apply_clickthrough(int(self.winId()))
             QApplication.processEvents()
 
+        self._particles.clear()
+        n = 56
+        for i in range(n):
+            frac = i / max(1, n - 1)
+            lane = self._rng.uniform(-1.0, 1.0)
+            self._particles.append(
+                {
+                    "delay": frac * 0.24 + self._rng.uniform(0.0, 0.05),
+                    "dur": self._rng.uniform(0.76, 0.94),
+                    "start_y": lane * 26.0,
+                    "end_y": lane * 3.2,
+                    "reach": self._rng.uniform(210.0, 265.0),
+                    "arch": self._rng.uniform(-13.0, 13.0),
+                    "phase": self._rng.uniform(0.0, math.tau),
+                    "seed": self._rng.random(),
+                    "flip_rate": self._rng.uniform(10.0, 18.0),
+                    "is_core": abs(lane) < 0.48,
+                }
+            )
+        self._total_dur = 1.26
         self._t0 = time.perf_counter()
         if not self._anim.isActive():
             self._anim.start()
@@ -150,39 +201,85 @@ class PasteStreamOverlay(QWidget):
 
     def _tick(self) -> None:
         if (time.perf_counter() - self._t0) >= self._total_dur:
-            self._grains.clear()
+            self._particles.clear()
             self._anim.stop()
             self.hide()  # 0% CPU when idle
             return
         self.update()
 
     def paintEvent(self, event: Any) -> None:
-        if not self._grains:
+        if not self._particles:
             return
         t = time.perf_counter() - self._t0
-        c = self._size * 0.5
         p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
-        p.setFont(self._font)
 
-        for g in self._grains:
-            age = t - g["born"]
+        # Rotate into the stream's local frame (orb at origin, +X pointing toward text box).
+        p.translate(self._orb_local)
+        p.rotate(math.degrees(self._ang))
+
+        # Soft additive white neck where the stream pulls off the orb.
+        if t < 0.72:
+            neck_a = int(math.sin(min(1.0, t / 0.72) * math.pi) * 62)
+            ng = QLinearGradient(18.0, 0.0, 128.0, 0.0)
+            ng.setColorAt(0.0, QColor(255, 255, 255, neck_a))
+            ng.setColorAt(1.0, QColor(255, 255, 255, 0))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(ng)
+            p.drawEllipse(QPointF(62.0, 0.0), 50.0, 19.0 * (1.0 - 0.35 * (t / 0.72)))
+
+        glow_half = self._glow.width() * 0.5
+        for pt in self._particles:
+            age = t - pt["delay"]
             if age < 0.0:
                 continue
-            u = age / g["dur"]
+            u = age / pt["dur"]
             if u >= 1.0:
                 continue
-            # Smooth fast-out cubic deceleration (snappy release, soft dissolve).
-            eased = 1.0 - (1.0 - u) ** 3
-            r = g["r0"] + (g["r1"] - g["r0"]) * eased
-            x = c + math.cos(g["ang"]) * r
-            y = c + math.sin(g["ang"]) * r
-            # Soft fade-in + gentle taper fade-out.
-            alpha = int(255 * _clamp01(u / 0.14) * ((1.0 - u) ** 1.35))
-            if alpha < 12:
+
+            e = _fluid_ease(u)
+            pinch = (1.0 - e) ** 1.35
+            wave = math.sin(u * math.pi * 2.2 + pt["phase"]) * 5.0 * (1.0 - e)
+            x = 20.0 + e * pt["reach"]
+            y = pt["start_y"] * pinch + pt["end_y"] * (1.0 - pinch) + math.sin(e * math.pi) * pt["arch"] + wave
+
+            fade_in = min(1.0, u / 0.12)
+            fade_out = (1.0 - (u - 0.74) / 0.26) ** 1.6 if u > 0.74 else 1.0
+            alpha = fade_in * fade_out
+            if alpha <= 0.02:
                 continue
-            # Occasional subtle glyph shimmer as it drifts.
-            idx = int(age / g["flip_at"])
-            ch = _GLYPHS[(ord(g["ch"]) + idx * 7) % len(_GLYPHS)] if idx > 0 else g["ch"]
-            p.setPen(QColor(244, 244, 244, alpha))
-            p.drawText(QPointF(x - 3.0, y + 3.5), ch)
+
+            # Velocity streak during elastic snap-release.
+            if 0.18 < u < 0.82:
+                ep = _fluid_ease(max(0.0, u - 0.06))
+                pp = (1.0 - ep) ** 1.35
+                px = 20.0 + ep * pt["reach"]
+                py = pt["start_y"] * pp + pt["end_y"] * (1.0 - pp) + math.sin(ep * math.pi) * pt["arch"]
+                sg = QLinearGradient(px, py, x, y)
+                sg.setColorAt(0.0, QColor(255, 255, 255, 0))
+                sg.setColorAt(1.0, QColor(255, 255, 255, int(118 * alpha)))
+                p.setPen(QPen(sg, 1.35 if pt["is_core"] else 0.85, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                p.drawLine(QPointF(px, py), QPointF(x, y))
+
+            # Pre-rendered soft additive bloom behind poppy bone-white glyphs.
+            p.setOpacity((0.46 if pt["is_core"] else 0.24) * alpha)
+            p.drawPixmap(QPointF(x - glow_half, y - glow_half), self._glow)
+            p.setOpacity(1.0)
+
+            bucket = int(age * pt["flip_rate"])
+            g_idx = int(pt["seed"] * 100 + bucket * 13)
+            if pt["is_core"] and u < 0.65:
+                ch = _TIER_CORE[g_idx % len(_TIER_CORE)]
+            elif u > 0.70:
+                ch = _TIER_EDGE[g_idx % len(_TIER_EDGE)]
+            else:
+                ch = _ALL_GLYPHS[g_idx % len(_ALL_GLYPHS)]
+
+            if pt["is_core"]:
+                p.setFont(self._font_core)
+                p.setPen(QColor(255, 255, 255, int(255 * alpha)))
+            else:
+                p.setFont(self._font_edge)
+                p.setPen(QColor(244, 244, 240, int(222 * alpha)))
+            p.drawText(QPointF(x - 3.5, y + 4.0), ch)
