@@ -391,6 +391,7 @@ class WakeWordListener:
         hang_until = 0.0
         spk_hang_until = 0.0
         speech_streak = 0
+        onnx_streak = 0
 
         try:
             while not self._stop.is_set():
@@ -402,6 +403,7 @@ class WakeWordListener:
                 rec.Reset()
                 if onnx_detector is not None:
                     onnx_detector.reset()
+                onnx_streak = 0
                 self._cooldown_until = max(self._cooldown_until, time.monotonic() + 2.0)
 
                 try:
@@ -422,6 +424,7 @@ class WakeWordListener:
                                     spk_hang_until = now + speaker_hang_s
                                 if now < spk_hang_until:
                                     speech_streak = 0
+                                    onnx_streak = 0
                                     hang_until = 0.0
                                     rec.Reset()
                                     if onnx_detector is not None:
@@ -448,16 +451,30 @@ class WakeWordListener:
                             else:
                                 speech_streak = 0
                             if now > hang_until:
+                                onnx_streak = 0
                                 continue
                             # Primary custom ONNX wake-word check (tuned to user's real voice!)
+                            # Anti-silence-ghosting: require real speech energy + either 2 consecutive
+                            # strong frames or a single very confident spike (real hits score ~0.98).
                             if onnx_detector is not None:
                                 onnx_score = onnx_detector.feed_int16(data)
                                 onnx_thr = 0.91 if noisy_room else 0.86
-                                if onnx_score >= onnx_thr:
+                                strong_rms = rms >= max(260.0, noise_floor * 2.2)
+                                if onnx_score >= onnx_thr and strong_rms:
+                                    onnx_streak += 1
+                                else:
+                                    onnx_streak = 0
+                                if (onnx_streak >= 2) or (onnx_score >= 0.955 and strong_rms):
                                     rec.Reset()
                                     onnx_detector.reset()
+                                    onnx_streak = 0
                                     self._cooldown_until = now + 3.5
-                                    log.info("ONNX wake word detected: aaki (score=%.3f, noise=%.0f)", onnx_score, noise_floor)
+                                    log.info(
+                                        "ONNX wake word detected: aaki (score=%.3f, rms=%.0f, noise=%.0f)",
+                                        onnx_score,
+                                        rms,
+                                        noise_floor,
+                                    )
                                     self._on_wake()
                                     continue
                             pcm = data.tobytes()
