@@ -450,17 +450,13 @@ class WakeWordListener:
                                     hang_until = now + 1.1
                             else:
                                 speech_streak = 0
-                            if now > hang_until:
-                                onnx_streak = 0
-                                continue
-                            # Standalone upgraded aaki.onnx wake-word detector (trained on 40k real
-                            # speech/music/noise negatives + hard-negative mining, 0.08% real-bg FPR).
-                            # Requires real speech energy + 2 consecutive strong frames (or >=0.96 spike).
+                            # Keep the ONNX rolling buffers warm on EVERY chunk (1.5 ms avg) so the
+                            # opening syllable of "AAKI" is never clipped by the Vosk RMS hang gate.
                             if onnx_detector is not None:
                                 onnx_score = onnx_detector.feed_int16(data)
-                                onnx_thr = 0.92 if noisy_room else 0.88
-                                spike_thr = 0.97 if noisy_room else 0.96
-                                strong_rms = rms >= max(260.0, noise_floor * 2.2)
+                                onnx_thr = 0.88 if noisy_room else 0.82
+                                spike_thr = 0.96 if noisy_room else 0.94
+                                strong_rms = rms >= max(240.0, noise_floor * 2.0)
                                 if onnx_score >= onnx_thr and strong_rms:
                                     onnx_streak += 1
                                 else:
@@ -478,6 +474,15 @@ class WakeWordListener:
                                     )
                                     self._on_wake()
                                     continue
+                                elif onnx_score >= 0.65 and strong_rms:
+                                    log.info(
+                                        "ONNX wake near-miss: score=%.3f rms=%.0f noise=%.0f",
+                                        onnx_score,
+                                        rms,
+                                        noise_floor,
+                                    )
+                            if now > hang_until:
+                                continue
                             pcm = data.tobytes()
                             if rec.AcceptWaveform(pcm):
                                 res = json.loads(rec.Result())
