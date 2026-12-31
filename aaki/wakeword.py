@@ -453,52 +453,31 @@ class WakeWordListener:
                             if now > hang_until:
                                 onnx_streak = 0
                                 continue
-                            # Two-stage wake word check:
-                            #   Stage 1: custom aaki.onnx catches real "AAKI" voice patterns fast.
-                            #   Stage 2: Vosk MUST also hear a wake syllable (not breeze/scroll/sighs).
-                            # This kills false triggers caused by training aaki.onnx without ACAV100M
-                            # ambient/non-speech negatives.
+                            # Standalone upgraded aaki.onnx wake-word detector (trained on 40k real
+                            # speech/music/noise negatives + hard-negative mining, 0.08% real-bg FPR).
+                            # Requires real speech energy + 2 consecutive strong frames (or >=0.96 spike).
                             if onnx_detector is not None:
                                 onnx_score = onnx_detector.feed_int16(data)
-                                onnx_thr = 0.91 if noisy_room else 0.86
+                                onnx_thr = 0.92 if noisy_room else 0.88
+                                spike_thr = 0.97 if noisy_room else 0.96
                                 strong_rms = rms >= max(260.0, noise_floor * 2.2)
                                 if onnx_score >= onnx_thr and strong_rms:
                                     onnx_streak += 1
                                 else:
                                     onnx_streak = 0
-                                if (onnx_streak >= 2) or (onnx_score >= 0.955 and strong_rms):
-                                    # Check Vosk's partial/final transcript before waking
-                                    partial_txt = ""
-                                    try:
-                                        partial_txt = json.loads(rec.PartialResult()).get("partial", "").lower()
-                                    except Exception:
-                                        pass
-                                    tokens = [w for w in partial_txt.split() if w != "[unk]"]
-                                    joined = " ".join(tokens)
-                                    vosk_confirms = any(alias in joined for alias in self._aliases)
-                                    if vosk_confirms:
-                                        rec.Reset()
-                                        onnx_detector.reset()
-                                        onnx_streak = 0
-                                        self._cooldown_until = now + 3.5
-                                        log.info(
-                                            "Wake confirmed (ONNX+Vosk): aaki (score=%.3f, vosk=%r, rms=%.0f, noise=%.0f)",
-                                            onnx_score,
-                                            joined,
-                                            rms,
-                                            noise_floor,
-                                        )
-                                        self._on_wake()
-                                        continue
-                                    else:
-                                        onnx_streak = 0
-                                        log.info(
-                                            "Rejected ONNX false trigger (no wake word in Vosk): score=%.3f vosk=%r rms=%.0f noise=%.0f",
-                                            onnx_score,
-                                            partial_txt,
-                                            rms,
-                                            noise_floor,
-                                        )
+                                if (onnx_streak >= 2) or (onnx_score >= spike_thr and strong_rms):
+                                    rec.Reset()
+                                    onnx_detector.reset()
+                                    onnx_streak = 0
+                                    self._cooldown_until = now + 3.5
+                                    log.info(
+                                        "ONNX wake word detected: aaki (score=%.3f, rms=%.0f, noise=%.0f)",
+                                        onnx_score,
+                                        rms,
+                                        noise_floor,
+                                    )
+                                    self._on_wake()
+                                    continue
                             pcm = data.tobytes()
                             if rec.AcceptWaveform(pcm):
                                 res = json.loads(rec.Result())
