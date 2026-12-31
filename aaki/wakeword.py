@@ -385,11 +385,12 @@ class WakeWordListener:
         base_rms_threshold = 240.0  # minimum int16 RMS gate in quiet rooms
         max_rms_threshold = 480.0  # cap so noisy rooms never clip the 'ah-' of 'AAKI'
         noise_floor = 120.0  # slow ambient RMS estimate for adaptive noisy-room gating
-        speaker_peak_threshold = 0.025  # Ignore wake word while speakers play media/speech
-        speaker_hang_s = 0.65
+        speaker_peak_threshold = 0.08  # Ignore wake word during noticeable speaker playback (not faint UI blips)
+        speaker_hang_s = 0.45
         spk_meter = _SpeakerPeakMeter() if self._ignore_speaker_audio else None
         hang_until = 0.0
         spk_hang_until = 0.0
+        last_spk_log = 0.0
         speech_streak = 0
         onnx_streak = 0
 
@@ -418,17 +419,22 @@ class WakeWordListener:
                             now = time.monotonic()
                             if now < self._cooldown_until:
                                 continue
-                            # Block anything coming out of the laptop speakers (videos, music, calls)
+                            # Block only during noticeable speaker playback (videos/music/calls),
+                            # and do NOT reset the ONNX buffer so recovery is instant!
                             if spk_meter is not None:
-                                if spk_meter.peak() >= speaker_peak_threshold:
+                                spk_pk = spk_meter.peak()
+                                if spk_pk >= speaker_peak_threshold:
                                     spk_hang_until = now + speaker_hang_s
+                                    if now - last_spk_log >= 5.0:
+                                        last_spk_log = now
+                                        log.info("Wake suppressed by speaker output (peak=%.3f)", spk_pk)
                                 if now < spk_hang_until:
                                     speech_streak = 0
                                     onnx_streak = 0
                                     hang_until = 0.0
                                     rec.Reset()
                                     if onnx_detector is not None:
-                                        onnx_detector.reset()
+                                        onnx_detector.feed_int16(data)
                                     continue
                             arr = data[:, 0].astype(np.float32)
                             if not arr.size:
