@@ -452,7 +452,7 @@ class WakeWordListener:
                             # Primary custom ONNX wake-word check (tuned to user's real voice!)
                             if onnx_detector is not None:
                                 onnx_score = onnx_detector.feed_int16(data)
-                                onnx_thr = 0.86 if noisy_room else 0.78
+                                onnx_thr = 0.91 if noisy_room else 0.86
                                 if onnx_score >= onnx_thr:
                                     rec.Reset()
                                     onnx_detector.reset()

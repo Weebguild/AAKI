@@ -14,9 +14,10 @@
 2. HOW TO TALK TO AAKI
 ----------------------
 - Wake Word (Hands-free):  Say "AAKI" or "Hey AAKI".
-                           (Offline Vosk grammar listener, <1% CPU idle;
-                           ignores laptop speaker audio via WASAPI meter so
-                           videos/music/calls won't wake AAKI up!)
+                           (Custom aaki.onnx wake-word model via onnxruntime,
+                           tuned to your voice, ~1.55 ms/chunk; Vosk handles
+                           instant offline commands. Ignores laptop speakers
+                           via WASAPI meter so videos/music/calls won't wake!)
 - Instant Offline Cmds:    0 API tokens, ~20ms local execution!
                            "AAKI mute / unmute / volume up / volume down /
                             pause / play / next / skip / previous /
@@ -24,10 +25,12 @@
 - Keyboard Shortcut:       Ctrl + Space          -> Start / stop voice
                            Ctrl + Shift + Space  -> Start voice + share screen
                            Ctrl + Alt + Space    -> Dedicated verbatim dictation
-                                                    (uses gemini-2.5-flash,
-                                                    auto-stops on silence,
-                                                    pastes into focused box,
-                                                    plays timer_complete.mp3!)
+                                                    (Groq Whisper Turbo + FLAC,
+                                                    Gemini Flash fallback;
+                                                    smart hold-to-talk: hold
+                                                    Space >= 0.45s stops on
+                                                    release, quick tap toggles;
+                                                    pastes, chimes, auto-hides!)
 - Mouse:                   Left-click the orb    -> Start / stop voice
                            Drag the orb          -> Move anywhere (snaps & saved)
                            Right-click / tray    -> Mute, Ghost Mode (click-
@@ -96,14 +99,14 @@
                  amber compress, pause freeze, final-5s pulse) & audio alert
 
 
-4. EVERYTHING AAKI CAN DO (36 ULTRA-LEAN TOOLS)
+4. EVERYTHING AAKI CAN DO (41 ULTRA-LEAN TOOLS)
 ------------------------------------
 
 [APPS & WINDOWS]
   - Open apps:       "Open Chrome / VS Code / Spotify / Notepad / Calculator"
   - Open websites:   "Open YouTube" / "Open github.com"
   - Close apps:      "Close Spotify" (asks before unsaved work)
-  - Switch window:   "Switch to Chrome"
+  - Switch window:   "Switch to Chrome" / "Switch to my last app" (MRU Z-order)
   - Show desktop:    "Minimize everything"
   - Lock / Sleep PC: "Lock my PC" / "Put my PC to sleep" (asks first)
   - Window snapping: "Put Chrome on the left and VS Code on the right"
@@ -154,10 +157,10 @@
                      "Paste it in Desktop" / "Move the latest download to ..."
   - Clipboard read:  "Explain what I just copied" / "Rewrite my clipboard"
   - Clipboard write: "Copy that to my clipboard" / "Paste that here" /
-                     "Type hi in the message box" (Vision finds & clicks the box
-                     first; if a Send/Submit button is visible, AAKI asks before
-                     sending) / "Clear that box" / "Undo that" /
-                     "Delete the last word" / "Delete that and write..."
+                     "Type hi in the message box" (Windows UIA-first locator
+                     ~87 ms, 0 tokens, Gemini Vision fallback; asks before
+                     sending if a Send button is visible) / "Clear that box" /
+                     "Undo that" / "Delete the last word" / "Delete that and write..."
   - Profile & Forms: "Save my email as ... to my profile" / "Update my city to ..." /
                      "What's in my profile?" (stored in git-ignored profile.json;
                      blocks passwords/OTPs/cards/IDs).
@@ -173,12 +176,11 @@
   - Do Not Disturb:  "Turn on Do Not Disturb" / "Turn off Do Not Disturb" /
                      "Toggle DND" / "Is Do Not Disturb on?" (native Win11).
   - Dictation/type:  Press Ctrl + Alt + Space OR say "Go into dictation mode" /
-                     "Start transcribing" (dedicated gemini-2.5-flash —
-                     separate quota from Gemini Live! Stops on ~1s silence or
-                     second tap, cleans filler words, pastes cleanly, preserves
-                     clipboard, chimes with timer_complete.mp3, and returns to
-                     Live when started by voice). End with "and send it" /
-                     "hit enter" (or say "send it" right after) to press Enter!
+                     "Start transcribing" (Groq whisper-large-v3-turbo + FLAC
+                     primary, Gemini Flash fallback! Smart hold-to-talk stops
+                     immediately on Space release after >=0.45s; quick tap
+                     toggles. Cleans fillers, strict self-correction, pastes
+                     cleanly, preserves clipboard, auto-hides on hotkey!)
   - YouTube search:  "Search YouTube for..."
   - Dev workspace:   "Open my AAKI project in VS Code" / "Git status in AAKI"
 
@@ -196,8 +198,9 @@
                      "Snooze that for 15 minutes", "Move my dentist reminder
                      to Friday", "Mark stretch done", "What's due today?",
                      "Show completed reminders", "Clear done reminders"
-                     (saved in reminders.json; survives restarts with missed
-                     catch-up, Windows tray toast + timer_complete.mp3 sound)
+                     (saved atomically in reminders.json; survives restarts with
+                     missed catch-up, interactive Windows 11 toast with Snooze
+                     10m / Done buttons + local reminder.mp3 chime)
 
 [CUSTOM ROUTINES (routines.yaml)]
   - "Run focus mode"    -> Volume 25 + opens YouTube lo-fi
@@ -218,11 +221,11 @@
 
 5. AUDIO / ECHO NOTES
 ---------------------
-- Default (laptop speakers): echo_guard: true, barge_in_enabled: false
-  Prevents speaker echo from glitching or cutting AAKI off mid-sentence.
-  To interrupt manually, click the orb or press Ctrl + Space.
-- Headphones: Set echo_guard: false in config.yaml for hands-free barge-in
-  (talk over AAKI to cut it off and keep speaking).
+- Default (AEC enabled): aec_enabled: true runs a pure-NumPy overlap-save FDNLMS
+  Acoustic Echo Canceller (~0.25 ms/chunk, delay tracking up to 360 ms) for
+  cleaner barge-in over speakers. Unconverged AEC guards against clipped bleed.
+- Fallback: Set aec_enabled: false in config.yaml to use classic echo_guard.
+- Audio ducking saves .duck_state.json so crashed/killed sessions restore volumes.
 
 
 6. BATTERY TIPS

@@ -9,8 +9,8 @@ Powered by the **Gemini Live API** and an ultra-light offline **Vosk** wake-word
 ![Python](https://img.shields.io/badge/Python-3.13+-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Windows](https://img.shields.io/badge/Platform-Windows-0078D6?style=flat-square&logo=windows&logoColor=white)
 ![Gemini Live](https://img.shields.io/badge/Voice-Gemini%20Live-8E75B2?style=flat-square)
-![Wake Word](https://img.shields.io/badge/Wake%20Word-Offline%20Vosk-222?style=flat-square)
-![Tools](https://img.shields.io/badge/Built--in%20Tools-36-111?style=flat-square)
+![Wake Word](https://img.shields.io/badge/Wake%20Word-Custom%20ONNX%20%2B%20Vosk-222?style=flat-square)
+![Tools](https://img.shields.io/badge/Built--in%20Tools-41-111?style=flat-square)
 
 </div>
 
@@ -19,7 +19,7 @@ Powered by the **Gemini Live API** and an ultra-light offline **Vosk** wake-word
 ## Why AAKI?
 
 - **Real-time voice that feels alive:** Bidirectional Gemini Live WebSocket audio with continuous multi-turn conversation.
-- **Hands-free, battery-friendly wake word:** Energy-gated offline `"AAKI"` listener using **<1% idle CPU** — ignores laptop speaker audio automatically via Windows WASAPI so videos, music, and calls won't trigger false wakes.
+- **Hands-free, battery-friendly wake word:** Custom **`aaki.onnx`** wake-word detector (trained on synthetic + your own voice, **`~1.55 ms`** per 100 ms chunk via `onnxruntime`), paired with offline **Vosk** for instant 0-token commands — ignores laptop speaker audio automatically via Windows WASAPI so videos, music, and calls won't trigger false wakes.
 - **Built to stay out of your way:** One lightweight Python process—no Node/Vite, no browser tab, no bulky dashboard.
 - **Quota-smart by design:** Change-detected Vision snapshots (`1024 px`), compact tool schemas, **instant offline voice commands** (`"AAKI mute / pause / next / volume up / hide / dictate"` at **0 API tokens**), and automatic sleep after **8 s of silence** (`5 s` post-task).
 
@@ -45,7 +45,7 @@ Powered by the **Gemini Live API** and an ultra-light offline **Vosk** wake-word
 | Say **`"AAKI"`** / **`"Hey AAKI"`** | Wake up hands-free |
 | **`Ctrl + Space`** | Start / stop live voice |
 | **`Ctrl + Shift + Space`** | Start voice with live screen vision |
-| **`Ctrl + Alt + Space`** | Dedicated verbatim dictation (`gemini-2.5-flash`, pastes & chimes with `timer_complete.mp3`) |
+| **`Ctrl + Alt + Space`** | Dedicated verbatim dictation (Groq `whisper-large-v3-turbo` + FLAC, Gemini Flash fallback; **smart hold-to-talk**: hold `Space >= 0.45 s` stops instantaneously on release, quick tap toggles; auto-hides after paste & chimes) |
 | **Left-click / Drag** | Talk / reposition anywhere (position saved) |
 | **Right-click / Tray icon** | Mute, toggle Wake Word, edit configs, or quit |
 
@@ -75,18 +75,18 @@ Procedural HiDPI shaders in pure NumPy—no videos, no image sequences, silky-sm
 
 ---
 
-## What AAKI Can Do (36 Tools)
+## What AAKI Can Do (41 Tools)
 
 | Category | Try Saying... |
 |---|---|
-| **Apps & Windows** | *"Open VS Code"*, *"Search YouTube for..."*, *"Put Chrome on the left"*, *"Minimize everything"* |
+| **Apps & Windows** | *"Open VS Code"*, *"Search YouTube for..."*, *"Put Chrome on the left"*, *"Switch to my last app"* (MRU Z-order), *"Minimize everything"* |
 | **System & Dev** | *"Open Night Light"*, *"What's eating my RAM?"*, *"Organize my Downloads"*, *"Check git status in AAKI"*, *"Lock my PC"* |
 | **Audio & Media** | *"Volume 40"*, *"Brightness 60"*, *"Next / Pause / Restart / Skip ahead"*, *"What song is playing?"*, *"Play Starboy on Spotify"* |
 | **Screen & Vision** | *"What's on my screen?"*, *"Watch my screen"* (continuous Vision Mode), *"Stop watching my screen"* |
 | **Web & Weather** | *"Search the web for..."*, *"What's the weather?"*, *"Check CPU, RAM & battery"* |
 | **Gmail (safe)** | *"Check my inbox"*, *"Search emails from..."*, *"Draft an email to..."* — **never sends automatically** |
 | **Phone Link** | *"Open my phone"*, *"Call Mom"* (confirms first), *"Text Sam running late"* (pre-fills only), *"Save Mom's number as..."* |
-| **Files & Dictation** | *"Open Downloads"* (focuses Explorer), *"Copy / cut the latest entry"*, *"Paste / move it to Desktop"*, *"Find resume in Downloads"*, *"Type hi in the message box"* (Vision clicks the box, asks before sending if a Send button is visible), *"Clear / undo / delete last word"*, *"Go into dictation mode"* (Groq Whisper Turbo + FLAC, strict self-correction, chime & auto-hide on hotkey) |
+| **Files & Dictation** | *"Open Downloads"* (focuses Explorer), *"Copy / cut the latest entry"*, *"Paste / move it to Desktop"*, *"Find resume in Downloads"*, *"Type hi in the message box"* (Windows **UIA-first** locator `~87 ms`, `0` tokens, Gemini Vision fallback; asks before sending if a Send button is visible), *"Clear / undo / delete last word"*, *"Go into dictation mode"* (Groq Whisper Turbo + FLAC, strict self-correction, hold-to-talk release, chime & auto-hide on hotkey) |
 | **Profile & Forms** | *"Save my GitHub link to my profile"*, *"What's in my profile?"*, *"Fill this form"* / *"Undo that form"* / *"Switch to last tab"* / *"Switch to YouTube tab"* (Zen/Firefox WebExtension in `extension/` — local matcher `<1 ms`, `0` tokens, skips already-filled fields, never auto-submits) |
 | **Focus & DND** | *"Turn on Do Not Disturb"*, *"Turn off Do Not Disturb"*, *"Is DND on?"* (native Windows 11 toggle) |
 | **Timers** | *"Set a 5-min timer"*, *"Add 2 min"*, *"Take off 30 s"*, *"Pause / resume / cancel"* — plays `timer_complete.mp3` at `0` |
@@ -95,14 +95,14 @@ Procedural HiDPI shaders in pure NumPy—no videos, no image sequences, silky-sm
 | **Routines** | *"Run focus mode"*, *"Wind down"*, *"Morning brief"* (customizable in `routines.yaml`) |
 | **Self & Previews** | *"Is something wrong with you?"*, *"Preview vision mode"*, *"Simulate error state"*, *"Preview appear / disappear state"* |
 
-**Reminders include:** recurrence (`hourly`, `daily`, `weekdays`, `weekends`, `weekly`, `monthly`, `every 2h/30m/3d`), snooze, edit/reschedule, priorities (`low`/`normal`/`high`), smart filters, completed history, missed catch-up after sleep, Windows tray toast notifications, and `timer_complete.mp3`.
+**Reminders include:** recurrence (`hourly`, `daily`, `weekdays`, `weekends`, `weekly`, `monthly`, `every 2h/30m/3d`), snooze, edit/reschedule, priorities (`low`/`normal`/`high`), smart filters, completed history, missed catch-up after sleep, atomic saves, **native Windows 11 interactive toasts** (`Snooze 10m` / `Done` buttons), and local `reminder.mp3` chime.
 
 ---
 
 ## Audio & Config Tips
 
-- **Laptop speakers (default):** `echo_guard: true` + `barge_in_enabled: false` stops speaker echo from interrupting AAKI mid-sentence.
-- **Headphones:** set `echo_guard: false` in `config.yaml` for hands-free barge-in.
+- **Echo cancellation & barge-in (default):** `aec_enabled: true` runs a pure-NumPy overlap-save FDNLMS Acoustic Echo Canceller (`0.25 ms` per 40 ms chunk, tracks delays up to `360 ms`) with crash-safe `.duck_state.json` recovery.
+- **Manual fallback:** set `aec_enabled: false` to use the classic `echo_guard: true` gate on speakers.
 - **Full command reference:** see [`AAKI_GUIDE.txt`](AAKI_GUIDE.txt) (updated alongside every feature).
 
 ---
@@ -120,10 +120,12 @@ aaki/
   dissolve_shader.py 60 FPS 23-droplet ferrofluid appear/disappear shader
   dictation_shader.py Monochrome bone-white ASCII dictation orb + paste streaks
   action_fx.py       Design 1 kinetic liquid-chrome action feedback overlays
+  aec.py             Pure-NumPy overlap-save FDNLMS Acoustic Echo Canceller
+  audio_duck.py      Echo Dot-style audio ducking with crash-safe recovery
   voice_live.py      Gemini Live WebSocket engine with API key fallback pool
-  dictation.py       Fast dictation (Groq Whisper Turbo primary + Gemini Flash fallback)
-  screen_text.py     Vision-targeted text box locator, click & edit helpers
-  wakeword.py        Energy-gated offline Vosk wake-word listener
+  dictation.py       Fast dictation (Groq Whisper Turbo + FLAC, smart hold-to-talk)
+  screen_text.py     UIA-first text box locator (`~87 ms`, 0 tokens) + Vision fallback
+  wakeword.py        Custom aaki.onnx wake-word detector + Vosk offline commands
   hotkeys.py         Native Win32 global hotkeys
   tools.py           All 41 tool declarations and handlers
   file_ops.py        Explorer foreground focus & real CF_HDROP copy/cut/paste/move

@@ -398,8 +398,12 @@ class GeminiLiveEngine:
                 if not barge_in_enabled:
                     self._barge_hits = 0
                     return
-                dt_hit = aec is not None and aec.is_double_talk and level >= (barge_in_threshold * 0.72)
-                if level >= barge_in_threshold or dt_hit:
+                # If AEC hasn't converged yet (erle < 3 dB), require stronger level so
+                # clipped speaker bleed never trips a false barge-in gate.
+                erle_db = aec.erle_db if aec is not None else 0.0
+                eff_thresh = max(barge_in_threshold, 0.42) if (aec is not None and erle_db < 3.0) else barge_in_threshold
+                dt_hit = aec is not None and erle_db >= 3.0 and aec.is_double_talk and level >= (barge_in_threshold * 0.72)
+                if level >= eff_thresh or dt_hit:
                     self._barge_hits += 1
                     if self._barge_hits >= 2:
                         if now >= self._barge_open_until:

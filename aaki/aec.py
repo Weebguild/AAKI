@@ -41,7 +41,7 @@ class AcousticEchoCanceller:
         block_size: int = 320,
         filter_len: int = 512,
         step_size: float = 0.55,
-        max_delay_ms: float = 220.0,
+        max_delay_ms: float = 360.0,
     ) -> None:
         self._in_rate = int(in_rate)
         self._out_rate = int(out_rate)
@@ -169,7 +169,7 @@ class AcousticEchoCanceller:
         best = int(np.argmax(np.abs(valid)))
         peak = float(np.abs(valid[best]))
         norm = float(np.linalg.norm(mic_block) * np.linalg.norm(ref[best : best + b]) + 1e-6)
-        if peak / norm > 0.25:
+        if peak / norm > 0.18:
             # Place a small 64-sample safety lead so causal FIR captures pre-peak & room tail.
             # Subtract b because _process_block advances cursor by +b immediately before reading.
             target_end = (self._far_write - (self._max_delay - best) + 64) % self._far_cap
@@ -189,10 +189,11 @@ class AcousticEchoCanceller:
         fft_n = self._fft
         self._sample_clock += b
 
-        # Re-estimate coarse delay periodically while far-end is active
+        # Re-estimate coarse delay rapidly while unlocked, periodically once locked
         self._far_since_corr += b
+        corr_interval = int(self._in_rate * 0.16) if not self._cursor_valid else self._in_rate // 2
         if self._far_avail >= (self._max_delay + b) and (
-            not self._cursor_valid or self._far_since_corr >= self._in_rate // 2
+            not self._cursor_valid or self._far_since_corr >= corr_interval
         ):
             self._estimate_delay(mic_blk)
             self._far_since_corr = 0
@@ -255,7 +256,7 @@ class AcousticEchoCanceller:
         self._last_double_talk = double_talk
 
         if not double_talk:
-            self._erle_ema = 0.92 * self._erle_ema + 0.08 * max(1.0, inst_erle)
+            self._erle_ema = 0.85 * self._erle_ema + 0.15 * max(1.0, inst_erle)
             # Update per-bin far-end power estimate
             x_pow = (X.real * X.real + X.imag * X.imag).astype(np.float32)
             self._power = 0.90 * self._power + 0.10 * x_pow
