@@ -454,9 +454,9 @@ class WakeWordListener:
                             # opening syllable of "AAKI" is never clipped by the Vosk RMS hang gate.
                             if onnx_detector is not None:
                                 onnx_score = onnx_detector.feed_int16(data)
-                                onnx_thr = 0.88 if noisy_room else 0.82
-                                spike_thr = 0.96 if noisy_room else 0.94
-                                strong_rms = rms >= max(240.0, noise_floor * 2.0)
+                                onnx_thr = 0.78 if noisy_room else 0.72
+                                spike_thr = 0.90 if noisy_room else 0.86
+                                strong_rms = rms >= max(200.0, noise_floor * 1.8)
                                 if onnx_score >= onnx_thr and strong_rms:
                                     onnx_streak += 1
                                 else:

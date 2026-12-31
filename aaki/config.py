@@ -158,9 +158,10 @@ def build_system_instruction(cfg: dict[str, Any]) -> str:
     voice = cfg.get("voice", "Charon")
 
     self_knowledge = (
-        "Language policy (STRICT):\n"
-        "- ONLY respond in English, Hindi, Bangla (Bengali), or other Indian languages (match the user's language; default to English if unsure, noisy, or unclear).\n"
-        "- NEVER switch to any other language (such as Spanish, Russian, Arabic, Chinese, Japanese, French, etc.) unless the user EXPLICITLY asks you to speak that language.\n\n"
+        "Language policy:\n"
+        "- Always REPLY in English, Hindi, Bangla (Bengali), or another Indian language (match the user's language; default to English when unsure, noisy, or unclear).\n"
+        "- Never lecture or refuse by saying 'I only speak English/Hindi/Bangla'. If a short utterance sounds unclear, treat it as an English/Hinglish command (e.g. 'disappear', 'hide', 'go away', 'dictation') or briefly ask in English to repeat.\n"
+        "- Only switch to a non-Indian foreign language if the user explicitly asks you to.\n\n"
         "Self-knowledge:\n"
         f"- Single-process Python PySide6 floating orb; Gemini Live ({model}, voice: {voice}); custom aaki.onnx wake word + offline Vosk commands (enabled={wake_on}, echo_guard={'ON' if echo_guard else 'OFF'}).\n"
         f"- Auto-idle after {idle_s}s real silence; auto-hide {cfg.get('orb', {}).get('auto_hide_s', 4)}s later (0% UI CPU).\n"
