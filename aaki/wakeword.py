@@ -458,11 +458,12 @@ class WakeWordListener:
                                 speech_streak = 0
                             # Keep the ONNX rolling buffers warm on EVERY chunk (1.5 ms avg) so the
                             # opening syllable of "AAKI" is never clipped by the Vosk RMS hang gate.
+                            # Calibrated to live Realtek mic logs (real calls score 0.72..0.98; noise <0.10).
                             if onnx_detector is not None:
                                 onnx_score = onnx_detector.feed_int16(data)
-                                onnx_thr = 0.78 if noisy_room else 0.72
-                                spike_thr = 0.90 if noisy_room else 0.86
-                                strong_rms = rms >= max(200.0, noise_floor * 1.8)
+                                onnx_thr = 0.72 if noisy_room else 0.62
+                                spike_thr = 0.84 if noisy_room else 0.75
+                                strong_rms = rms >= max(160.0, noise_floor * 1.6)
                                 if onnx_score >= onnx_thr and strong_rms:
                                     onnx_streak += 1
                                 else:
@@ -480,7 +481,7 @@ class WakeWordListener:
                                     )
                                     self._on_wake()
                                     continue
-                                elif onnx_score >= 0.65 and strong_rms:
+                                elif onnx_score >= 0.50 and strong_rms:
                                     log.info(
                                         "ONNX wake near-miss: score=%.3f rms=%.0f noise=%.0f",
                                         onnx_score,
@@ -504,16 +505,19 @@ class WakeWordListener:
                                     log.info("Offline command detected: %r -> %s (0 tokens)", text, cmd)
                                     self._on_offline_command(cmd)
                                     continue
-                                # Vosk wake fallback only when custom ONNX model isn't loaded
-                                if onnx_detector is None:
-                                    ok, conf = self._matches(text, res_words, noisy_room=noisy_room)
-                                    if ok:
-                                        rec.Reset()
-                                        self._cooldown_until = now + 3.5
-                                        log.info("Wake word detected: %r (conf=%.2f, noise=%.0f)", text, conf, noise_floor)
-                                        self._on_wake()
-                                    elif text and any(w != "[unk]" for w in text.split()):
-                                        log.info("Ignored low-confidence wake guess: %r (conf=%.2f, noise=%.0f)", text, conf, noise_floor)
+                                # Parallel Vosk safety net: catches exact high-confidence "aki"/"hey aki"
+                                # even if ONNX dips slightly below threshold (no dead misses!).
+                                ok, conf = self._matches(text, res_words, noisy_room=noisy_room)
+                                if ok:
+                                    rec.Reset()
+                                    if onnx_detector is not None:
+                                        onnx_detector.reset()
+                                    onnx_streak = 0
+                                    self._cooldown_until = now + 3.5
+                                    log.info("Vosk wake word detected: %r (conf=%.2f, noise=%.0f)", text, conf, noise_floor)
+                                    self._on_wake()
+                                elif text and any(w != "[unk]" for w in text.split()):
+                                    log.info("Ignored low-confidence wake guess: %r (conf=%.2f, noise=%.0f)", text, conf, noise_floor)
                 except Exception as exc:
                     log.warning("Wake-word stream error: %s", exc)
                     time.sleep(1.0)
