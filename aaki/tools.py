@@ -6,6 +6,7 @@ import ctypes
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -410,14 +411,68 @@ class ToolExecutor:
         target = _APP_ALIASES.get(key, app_name.strip())
         if target.endswith(":"):
             os.startfile(target)
-        else:
+            return {"ok": True, "opened": app_name}
+        # If target is on PATH or a direct executable path, launch directly.
+        if shutil.which(target) or Path(target).exists():
             subprocess.Popen(
                 ["cmd", "/c", "start", "", target],
                 shell=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+            return {"ok": True, "opened": app_name}
+        # Otherwise fuzzy-match Start Menu shortcuts (.lnk) so installed apps launch reliably.
+        lnk = self._find_start_menu_shortcut(key)
+        if lnk is not None:
+            os.startfile(str(lnk))
+            return {"ok": True, "opened": lnk.stem, "path": str(lnk)}
+        # Last resort: hand off to Windows shell (handles protocol/app-paths registry entries).
+        subprocess.Popen(
+            ["cmd", "/c", "start", "", target],
+            shell=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         return {"ok": True, "opened": app_name}
+
+    def _find_start_menu_shortcut(self, query: str) -> Path | None:
+        from difflib import SequenceMatcher
+
+        def _norm(s: str) -> str:
+            return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+
+        q = _norm(query)
+        if not q:
+            return None
+        q_tokens = q.split()
+        roots = [
+            Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+            Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+        ]
+        best_score = 0.0
+        best_path: Path | None = None
+        for root in roots:
+            if not root.exists():
+                continue
+            for p in root.rglob("*.lnk"):
+                stem = _norm(p.stem)
+                if not stem:
+                    continue
+                if "uninstall" in stem:
+                    continue
+                if stem == q:
+                    return p
+                score = 0.0
+                if q in stem:
+                    score = 0.88 + 0.08 * (len(q) / max(1, len(stem)))
+                elif all(tok in stem for tok in q_tokens):
+                    score = 0.82
+                else:
+                    score = SequenceMatcher(None, q, stem).ratio()
+                if score > best_score:
+                    best_score = score
+                    best_path = p
+        return best_path if best_score >= 0.62 else None
 
     def _tool_open_url(self, url: str) -> dict[str, Any]:
         url = url.strip()
@@ -817,44 +872,124 @@ class ToolExecutor:
         home = Path.home()
         aliases = {
             "downloads": home / "Downloads",
+            "download": home / "Downloads",
             "documents": home / "Documents",
+            "docs": home / "Documents",
             "desktop": home / "Desktop",
             "pictures": home / "Pictures",
+            "photos": home / "Pictures",
+            "videos": home / "Videos",
+            "music": home / "Music",
+            "screenshots": home / "Pictures" / "Screenshots",
+            "onedrive": home / "OneDrive",
             "home": home,
             "aaki": ROOT_DIR,
             "scratch": home / ".gemini" / "antigravity" / "scratch",
         }
-        key = folder.strip().lower()
-        return aliases.get(key, Path(os.path.expandvars(folder.strip())).expanduser())
+        raw = folder.strip()
+        key = raw.lower()
+        if key in aliases:
+            return aliases[key]
+        # Match natural drive references: "d drive", "d:", "d", "local disk d", "drive d", "d:\"
+        m = re.fullmatch(r"(?:local\s+disk\s+|drive\s+)?\(?([a-z])\)?(?:\s*drive|:|:?\\+|/)?", key)
+        if m:
+            drive_path = Path(f"{m.group(1).upper()}:\\")
+            if drive_path.exists():
+                return drive_path
+        return Path(os.path.expandvars(raw)).expanduser()
 
     def _tool_search_files(self, query: str, folder: str = "downloads") -> dict[str, Any]:
-        base = self._resolve_folder(folder)
-        if not base.exists():
-            return {"ok": False, "error": f"Folder not found: {base}"}
-        needle = query.strip().lower()
-        matches: list[dict[str, Any]] = []
-        for root, _, files in os.walk(base):
-            for fname in files:
-                if needle in fname.lower():
-                    p = Path(root) / fname
-                    try:
-                        stat = p.stat()
-                        matches.append(
-                            {
-                                "name": fname,
-                                "path": str(p),
-                                "modified": datetime.fromtimestamp(stat.st_mtime).strftime(
-                                    "%Y-%m-%d %H:%M"
-                                ),
-                            }
-                        )
-                    except Exception:
-                        matches.append({"name": fname, "path": str(p)})
-                if len(matches) >= 12:
+        from difflib import SequenceMatcher
+
+        def _norm(s: str) -> str:
+            return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+
+        def _score_name(q_norm: str, q_toks: list[str], name: str) -> float:
+            n = _norm(Path(name).stem) or _norm(name)
+            n_full = _norm(name)
+            if not n:
+                return 0.0
+            if n == q_norm or n_full == q_norm:
+                return 1.0
+            if q_norm in n_full:
+                return 0.88 + 0.08 * (len(q_norm) / max(1, len(n_full)))
+            if q_toks and all(tok in n_full for tok in q_toks):
+                return 0.80
+            if q_toks:
+                hits = sum(1 for tok in q_toks if tok in n_full)
+                if hits > 0 and hits >= max(1, len(q_toks) - 1) and len(q_toks) > 1:
+                    return 0.68 * (hits / len(q_toks))
+            return SequenceMatcher(None, q_norm, n).ratio()
+
+        def _scan_root(base: Path, q_norm: str, q_toks: list[str], limit_depth: int = 3) -> list[tuple[float, Path]]:
+            found: list[tuple[float, Path]] = []
+            if not base.exists():
+                return found
+            base_depth = len(base.parts)
+            for root, dirs, files in os.walk(base):
+                cur = Path(root)
+                depth = len(cur.parts) - base_depth
+                # Skip noisy/huge dirs
+                dirs[:] = [d for d in dirs if d.lower() not in (".git", "node_modules", ".venv", "__pycache__", "$recycle.bin", "system volume information")]
+                if depth >= limit_depth:
+                    dirs[:] = []
+                for entry in dirs + files:
+                    sc = _score_name(q_norm, q_toks, entry)
+                    if sc >= 0.58:
+                        found.append((sc, cur / entry))
+                if len(found) >= 60:
                     break
+            return found
+
+        q_norm = _norm(query)
+        if not q_norm:
+            return {"ok": False, "error": "Empty search query."}
+        q_toks = [t for t in q_norm.split() if len(t) > 1] or q_norm.split()
+
+        base = self._resolve_folder(folder)
+        raw_hits = _scan_root(base, q_norm, q_toks) if base.exists() else []
+        searched_roots = [str(base)]
+
+        # If nothing matched inside the requested folder, widen across common user folders.
+        if not raw_hits:
+            fallbacks = [
+                self._resolve_folder("downloads"),
+                self._resolve_folder("desktop"),
+                self._resolve_folder("documents"),
+                self._resolve_folder("pictures"),
+                self._resolve_folder("videos"),
+                ROOT_DIR,
+            ]
+            seen = {str(base).lower()}
+            for fb in fallbacks:
+                if str(fb).lower() in seen or not fb.exists():
+                    continue
+                seen.add(str(fb).lower())
+                searched_roots.append(str(fb))
+                raw_hits.extend(_scan_root(fb, q_norm, q_toks, limit_depth=2))
+
+        raw_hits.sort(key=lambda item: (-item[0], item[1].name.lower()))
+        matches: list[dict[str, Any]] = []
+        seen_paths: set[str] = set()
+        for sc, p in raw_hits:
+            sp = str(p)
+            if sp.lower() in seen_paths:
+                continue
+            seen_paths.add(sp.lower())
+            item: dict[str, Any] = {
+                "name": p.name,
+                "path": sp,
+                "type": "folder" if p.is_dir() else "file",
+                "score": round(sc, 2),
+            }
+            try:
+                item["modified"] = datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+            except Exception:
+                pass
+            matches.append(item)
             if len(matches) >= 12:
                 break
-        return {"ok": True, "folder": str(base), "matches": matches}
+        return {"ok": True, "searched": searched_roots, "matches": matches}
 
     def _tool_set_reminder(self, text: str, due_iso: str, repeat: str = "", priority: str = "normal") -> dict[str, Any]:
         if not self.reminders:
@@ -1473,7 +1608,19 @@ class ToolExecutor:
         if not path.exists():
             path = self._resolve_project(target)
         if not path.exists():
-            return {"ok": False, "error": f"Path not found: {target}"}
+            # Fuzzy fallback across user folders (catches misspoken/spaced names, files & folders).
+            search_res = self._tool_search_files(target, folder="downloads")
+            hits = search_res.get("matches") or []
+            if hits and float(hits[0].get("score", 0.0)) >= 0.72:
+                path = Path(hits[0]["path"])
+            elif hits:
+                return {
+                    "ok": False,
+                    "error": f"No exact match for '{target}', did you mean one of these?",
+                    "suggestions": [h["path"] for h in hits[:5]],
+                }
+            else:
+                return {"ok": False, "error": f"Path not found: {target}"}
         if path.is_dir():
             file_ops.open_folder_in_focus(path)
         else:

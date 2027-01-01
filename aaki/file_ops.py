@@ -69,10 +69,14 @@ def _force_foreground(hwnd: int) -> None:
 
 
 def open_folder_in_focus(path: Path) -> bool:
-    """Open a folder in File Explorer and force it to the foreground on the main screen."""
+    """Open a folder or drive root in File Explorer and force it to the foreground."""
     if not path.exists():
         return False
-    target_name = path.name.strip().lower()
+    # Drive roots like Path("D:\\") have path.name == "" — matching "" in title
+    # previously matched ANY open Explorer window (e.g. C:\)!
+    is_drive_root = bool(path.drive) and path.resolve() == Path(path.drive + "\\").resolve()
+    drive_tag = f"({path.drive.lower()})" if is_drive_root else ""
+    target_name = "" if is_drive_root else path.name.strip().lower()
     user32 = ctypes.windll.user32
 
     def _find_explorer() -> int:
@@ -93,7 +97,11 @@ def open_folder_in_focus(path: Path) -> bool:
             tbuf = ctypes.create_unicode_buffer(length + 1)
             user32.GetWindowTextW(hwnd, tbuf, length + 1)
             title = tbuf.value.strip().lower()
-            if title == target_name or target_name in title:
+            if is_drive_root:
+                if drive_tag in title or title == path.drive.lower() or title == f"{path.drive.lower()}\\":
+                    found = int(hwnd)
+                    return False
+            elif target_name and (title == target_name or target_name in title):
                 found = int(hwnd)
                 return False
             return True
