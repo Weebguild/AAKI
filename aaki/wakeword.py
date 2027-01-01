@@ -60,8 +60,8 @@ class _SherpaWakeDetector:
             num_threads=1,
             max_active_paths=4,
             keywords_file=str(kw_path),
-            keywords_score=1.5,
-            keywords_threshold=0.25,
+            keywords_score=2.0,
+            keywords_threshold=0.15,
             num_trailing_blanks=1,
             provider="cpu",
         )
@@ -81,7 +81,7 @@ class _SherpaWakeDetector:
         arr = pcm[:, 0].astype(np.float32) if pcm.ndim > 1 else pcm.astype(np.float32)
         rms = float(np.sqrt(np.mean(arr * arr)))
         now = time.monotonic()
-        if rms >= 150.0:
+        if rms >= 95.0:
             self._awake_until = now + 1.2
         if now > self._awake_until:
             # Stay dormant in dead silence while keeping a 0.5 s pre-roll ring buffer.
