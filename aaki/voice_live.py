@@ -94,6 +94,7 @@ class GeminiLiveEngine:
         self._last_vision_thumb: np.ndarray | None = None
         self._last_vision_sent_at = 0.0
         self._last_key_index = 0
+        self._clients: dict[str, genai.Client] = {}
 
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
@@ -377,10 +378,13 @@ class GeminiLiveEngine:
             tools=[types.Tool(function_declarations=declarations)],
         )
 
-        client = genai.Client(
-            api_key=api_key,
-            http_options={"api_version": "v1beta"},
-        )
+        client = self._clients.get(api_key)
+        if client is None:
+            client = genai.Client(
+                api_key=api_key,
+                http_options={"api_version": "v1beta"},
+            )
+            self._clients[api_key] = client
 
         in_queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=64)
         loop = asyncio.get_running_loop()

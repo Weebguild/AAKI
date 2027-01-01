@@ -135,6 +135,8 @@ def main() -> int:
     clip_history.start()
 
     start_bridge_server()
+    from aaki.screen_text import warmup_uia
+    threading.Thread(target=warmup_uia, daemon=True, name="aaki-uia-warm").start()
 
     engine = GeminiLiveEngine(
         on_state=on_state,

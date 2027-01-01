@@ -77,7 +77,10 @@ def _get_groq_client() -> httpx.Client:
     global _groq_client
     with _groq_lock:
         if _groq_client is None:
-            _groq_client = httpx.Client(timeout=12.0)
+            _groq_client = httpx.Client(
+                timeout=httpx.Timeout(connect=2.5, read=4.5, write=5.0, pool=2.0),
+                limits=httpx.Limits(max_keepalive_connections=4, keepalive_expiry=120.0),
+            )
         return _groq_client
 
 

@@ -173,6 +173,17 @@ def _build_locate_prompt(target: str) -> str:
     )
 
 
+def warmup_uia() -> None:
+    """Pre-import & initialize UI Automation once on a background thread (avoids 450 ms first-call hit)."""
+    try:
+        import uiautomation as auto
+
+        with auto.UIAutomationInitializerInThread():
+            _ = auto.GetForegroundControl()
+    except Exception:
+        pass
+
+
 def _locate_via_uia(target: str) -> dict[str, Any] | None:
     """Fast local Windows UI Automation lookup (~10-40 ms, 0 tokens).
 

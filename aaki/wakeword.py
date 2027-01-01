@@ -66,15 +66,33 @@ class _SherpaWakeDetector:
             provider="cpu",
         )
         self._stream = self._kws.create_stream()
+        self._preroll: list[np.ndarray] = []  # up to ~0.5 s pre-roll (5 x 100 ms chunks)
+        self._awake_until = 0.0
 
     def reset(self) -> None:
         self._kws.reset_stream(self._stream)
+        self._preroll.clear()
+        self._awake_until = 0.0
 
     def feed_int16(self, pcm: np.ndarray, sample_rate: int = 16000) -> str:
-        """Feed mono int16 audio; returns matched keyword label or empty string."""
+        """Feed mono int16 audio with an RMS + 0.5 s pre-roll gate (near-0% CPU in silence)."""
         if pcm is None or pcm.size == 0:
             return ""
         arr = pcm[:, 0].astype(np.float32) if pcm.ndim > 1 else pcm.astype(np.float32)
+        rms = float(np.sqrt(np.mean(arr * arr)))
+        now = time.monotonic()
+        if rms >= 150.0:
+            self._awake_until = now + 1.2
+        if now > self._awake_until:
+            # Stay dormant in dead silence while keeping a 0.5 s pre-roll ring buffer.
+            self._preroll.append(arr / 32768.0)
+            if len(self._preroll) > 5:
+                del self._preroll[0]
+            return ""
+        if self._preroll:
+            for pre in self._preroll:
+                self._stream.accept_waveform(sample_rate, pre)
+            self._preroll.clear()
         self._stream.accept_waveform(sample_rate, arr / 32768.0)
         matched = ""
         while self._kws.is_ready(self._stream):
@@ -83,6 +101,7 @@ class _SherpaWakeDetector:
             if res:
                 matched = str(res).strip()
                 self._kws.reset_stream(self._stream)
+                self._preroll.clear()
         return matched
 
 

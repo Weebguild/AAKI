@@ -115,29 +115,32 @@ def paste_text_safely(text: str, clip_history: Any = None, restore_clipboard: bo
             pass
 
 
-def _call_groq(system_prompt: str, user_prompt: str, timeout_s: float = 8.0) -> str | None:
+def _call_groq(system_prompt: str, user_prompt: str, timeout_s: float = 5.0) -> str | None:
     groq_key = get_groq_api_key()
     if not groq_key:
         return None
     try:
-        with httpx.Client(timeout=timeout_s) as client:
-            r = client.post(
-                _GROQ_CHAT_URL,
-                headers={"Authorization": f"Bearer {groq_key}"},
-                json={
-                    "model": _GROQ_MODEL,
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                    "temperature": 0.25,
-                    "max_tokens": 1024,
-                },
-            )
-            r.raise_for_status()
-            data = r.json()
-            msg = data["choices"][0]["message"]["content"].strip()
-            return msg or None
+        from aaki.dictation import _get_groq_client
+
+        client = _get_groq_client()
+        r = client.post(
+            _GROQ_CHAT_URL,
+            headers={"Authorization": f"Bearer {groq_key}"},
+            json={
+                "model": _GROQ_MODEL,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                "temperature": 0.25,
+                "max_tokens": 1024,
+            },
+            timeout=timeout_s,
+        )
+        r.raise_for_status()
+        data = r.json()
+        msg = data["choices"][0]["message"]["content"].strip()
+        return msg or None
     except Exception as exc:
         log.warning("Groq text_transform failed, falling back to Gemini: %s", exc)
         return None
