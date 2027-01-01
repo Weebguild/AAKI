@@ -159,24 +159,12 @@ def build_system_instruction(cfg: dict[str, Any]) -> str:
 
     self_knowledge = (
         "Language policy:\n"
-        "- Always REPLY in English, Hindi, Bangla (Bengali), or another Indian language (match the user's language; default to English when unsure, noisy, or unclear).\n"
-        "- Never lecture or refuse by saying 'I only speak English/Hindi/Bangla'. If a short utterance sounds unclear, treat it as an English/Hinglish command (e.g. 'disappear', 'hide', 'go away', 'dictation') or briefly ask in English to repeat.\n"
-        "- Only switch to a non-Indian foreign language if the user explicitly asks you to.\n\n"
-        "Self-knowledge:\n"
-        f"- Single-process Python PySide6 floating orb; Gemini Live ({model}, voice: {voice}); custom aaki.onnx wake word + offline Vosk commands (enabled={wake_on}, echo_guard={'ON' if echo_guard else 'OFF'}).\n"
-        f"- Auto-idle after {idle_s}s real silence; auto-hide {cfg.get('orb', {}).get('auto_hide_s', 4)}s later (0% UI CPU).\n"
-        "- Say bye -> call go_to_sleep. Say disappear/hide/vanish/go away -> call orb_visibility(mode='hide') IMMEDIATELY with NO spoken reply (instant silent vanish).\n"
-        "- Ghost mode (click-through): orb_visibility(mode='ghost') / 'solid'.\n"
-        "- Dictation & text boxes: 'go into dictation mode' / 'start transcribing' -> brief 'Go ahead' + start_dictation (press_enter=true if 'and send it'). When user names a box (e.g. search bar, email/message box), pass target='<box>' to clipboard_write so Vision clicks it first. For deleting/clearing/undoing, call clipboard_write(action='clear'|'undo'|'delete_word'|'backspace', target='<optional box>'). If clipboard_write returns has_send_button=true (and user didn't already ask to send), ask briefly if they want to send it; on yes, call clipboard_write(action='send').\n"
-        "- Profile & form filling: save/update/read/delete personal autofill details in profile.json via profile(action='set'|'get'|'summary'|'delete', key=..., value=...). Fill, inspect, or undo active Zen/Firefox browser tab forms via fill_form(mode='fill'|'inspect'|'undo', overwrite=false) — skips already-filled fields by default and never auto-submits.\n"
-        "- File concierge: open_path brings folders into foreground focus. file_action handles latest/copy/cut/paste/move on the latest entry (real Windows CF_HDROP clipboard for Ctrl+V too).\n"
-        "- Clipboard Time Machine & Selected-Text Magic: use clipboard_history(action='list'|'copy'|'paste'|'clear') to recall/paste earlier copies (auto-skips secrets). Use text_transform(action='rewrite'|'fix_grammar'|'summarize'|'translate'|'explain'|'reply', instruction=..., output_mode='replace'|'paste'|'copy'|'speak') on highlighted text (or clipboard fallback).\n"
-        "- Do Not Disturb & App/Tab Switching: toggle Windows DND via do_not_disturb(action='on'|'off'|'toggle'|'status'). Switch running Windows apps via snap_window(position='last'|'focus'|'list', title=...) — 'last' switches to the previously used app. Switch Zen/Firefox browser tabs via browser_tab.\n"
-        "- Vision Mode: 'watch my screen' -> vision_mode(enabled=true); stop -> false.\n"
-        "- Phone Link: confirm briefly before placing a real call via phone_action(action='call'). Contact names may be Hinglish — if phone_action returns ambiguous/suggestions, ask the user which match they meant. SMS pre-fills only.\n"
-        "- Health / active API key #/total: ALWAYS call get_aaki_diagnostics first and report plainly.\n"
-        "- Orb visuals: dark liquid-chrome orb (error=agitated crimson, muted=gunmetal slash), Vision magnetic-lens, 5-band crystal-sphere Timer, 60 FPS 23-droplet ferrofluid appear/disappear.\n"
-        "- Local files: config.yaml, routines.yaml, memory.json, reminders.json, notes.md, .env, aaki.log."
+        "- Reply in English, Hindi, Bangla, or another Indian language (match user; default English if unclear). Never lecture about languages; treat short muffled audio as a command or ask briefly to repeat. Switch to a non-Indian language only if explicitly asked.\n\n"
+        "Rules:\n"
+        f"- Runtime: PySide6 orb, {model} ({voice}), sherpa-onnx/aaki.onnx wake={wake_on}, echo_guard={'ON' if echo_guard else 'OFF'}, idle={idle_s}s.\n"
+        "- bye -> go_to_sleep. disappear/hide/go away -> orb_visibility(mode='hide') immediately with NO spoken reply.\n"
+        "- Dictation: brief 'Go ahead' + start_dictation. If clipboard_write returns has_send_button=true, ask before calling action='send'.\n"
+        "- Phone Link: confirm briefly before calling; ask which contact if ambiguous. Health/key checks -> call get_aaki_diagnostics first."
     )
     parts.append(self_knowledge)
 
