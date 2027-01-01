@@ -34,6 +34,56 @@ _MODEL_DIR = _MODELS_DIR / _MODEL_NAME
 _MEL_ONNX = _MODELS_DIR / "melspectrogram.onnx"
 _EMB_ONNX = _MODELS_DIR / "embedding_model.onnx"
 _WAKE_ONNX = _MODELS_DIR / "aaki.onnx"
+_SHERPA_DIR = _MODELS_DIR / "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
+
+
+class _SherpaWakeDetector:
+    """Zero-training streaming keyword spotter powered by sherpa-onnx (GigaSpeech 3.3M int8)."""
+
+    def __init__(self, model_dir: Path = _SHERPA_DIR) -> None:
+        import sherpa_onnx
+
+        kw_path = model_dir / "aaki_keywords.txt"
+        tokens_path = model_dir / "tokens.txt"
+        enc_path = model_dir / "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx"
+        dec_path = model_dir / "decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx"
+        joi_path = model_dir / "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx"
+        for p in (kw_path, tokens_path, enc_path, dec_path, joi_path):
+            if not p.exists():
+                raise FileNotFoundError(f"Missing sherpa-onnx KWS file: {p}")
+
+        self._kws = sherpa_onnx.KeywordSpotter(
+            tokens=str(tokens_path),
+            encoder=str(enc_path),
+            decoder=str(dec_path),
+            joiner=str(joi_path),
+            num_threads=1,
+            max_active_paths=4,
+            keywords_file=str(kw_path),
+            keywords_score=1.5,
+            keywords_threshold=0.25,
+            num_trailing_blanks=1,
+            provider="cpu",
+        )
+        self._stream = self._kws.create_stream()
+
+    def reset(self) -> None:
+        self._kws.reset_stream(self._stream)
+
+    def feed_int16(self, pcm: np.ndarray, sample_rate: int = 16000) -> str:
+        """Feed mono int16 audio; returns matched keyword label or empty string."""
+        if pcm is None or pcm.size == 0:
+            return ""
+        arr = pcm[:, 0].astype(np.float32) if pcm.ndim > 1 else pcm.astype(np.float32)
+        self._stream.accept_waveform(sample_rate, arr / 32768.0)
+        matched = ""
+        while self._kws.is_ready(self._stream):
+            self._kws.decode_stream(self._stream)
+            res = self._kws.get_result(self._stream)
+            if res:
+                matched = str(res).strip()
+                self._kws.reset_stream(self._stream)
+        return matched
 
 
 class _OnnxWakeDetector:
@@ -246,6 +296,7 @@ class WakeWordListener:
         ignore_speaker_audio: bool = True,
         on_offline_command: Callable[[str], None] | None = None,
         onnx_enabled: bool = False,
+        wake_engine: str = "sherpa",
     ) -> None:
         self._aliases = [a.strip().lower() for a in aliases if a.strip()] or ["aaki", "aki"]
         self._on_wake = on_wake
@@ -254,6 +305,7 @@ class WakeWordListener:
         self._sample_rate = sample_rate
         self._ignore_speaker_audio = bool(ignore_speaker_audio)
         self._onnx_enabled = bool(onnx_enabled)
+        self._wake_engine = (wake_engine or "sherpa").strip().lower()
         self._cmd_phrases: dict[str, str] = {}
 
         self._enabled = True
@@ -370,21 +422,29 @@ class WakeWordListener:
             log.warning("Vosk initialization failed: %s", exc)
             return
 
+        sherpa_detector: _SherpaWakeDetector | None = None
         onnx_detector: _OnnxWakeDetector | None = None
-        if self._onnx_enabled:
+        if self._wake_engine == "sherpa":
+            try:
+                sherpa_detector = _SherpaWakeDetector(_SHERPA_DIR)
+                log.info("sherpa-onnx KWS wake-word model loaded (GigaSpeech 3.3M int8; Vosk handles offline commands).")
+            except Exception as exc:
+                log.warning("sherpa-onnx KWS unavailable (%s); falling back to Vosk wake-word matching.", exc)
+        elif self._wake_engine == "onnx" or self._onnx_enabled:
             try:
                 onnx_detector = _OnnxWakeDetector(_MODELS_DIR)
                 log.info("Custom ONNX wake-word model loaded (aaki.onnx active; Vosk handles offline commands).")
             except Exception as exc:
                 log.info("ONNX wake model not active (%s); using Vosk wake-word matching.", exc)
         else:
-            log.info("Custom ONNX wake model disabled (wake_word_onnx=false); using clean Vosk wake-word matching.")
+            log.info("Using clean Vosk wake-word matching (wake_word_engine=%s).", self._wake_engine)
 
+        active_engine = "sherpa" if sherpa_detector is not None else ("onnx" if onnx_detector is not None else "vosk")
         log.info(
-            "Wake-word listener ready for: %s (ignore_speaker_audio=%s, onnx=%s)",
+            "Wake-word listener ready for: %s (engine=%s, ignore_speaker_audio=%s)",
             ", ".join(self._aliases),
+            active_engine,
             self._ignore_speaker_audio,
-            onnx_detector is not None,
         )
         block = int(self._sample_rate * 0.1)  # 100 ms chunks = fewer wakeups = lower battery
         base_rms_threshold = 240.0  # minimum int16 RMS gate in quiet rooms
@@ -407,6 +467,8 @@ class WakeWordListener:
 
                 # Fresh recognizer + brief post-session cooldown so closing audio never re-wakes AAKI
                 rec.Reset()
+                if sherpa_detector is not None:
+                    sherpa_detector.reset()
                 if onnx_detector is not None:
                     onnx_detector.reset()
                 onnx_streak = 0
@@ -438,6 +500,8 @@ class WakeWordListener:
                                     onnx_streak = 0
                                     hang_until = 0.0
                                     rec.Reset()
+                                    if sherpa_detector is not None:
+                                        sherpa_detector.reset()
                                     if onnx_detector is not None:
                                         onnx_detector.feed_int16(data)
                                     continue
@@ -461,9 +525,22 @@ class WakeWordListener:
                                     hang_until = now + 1.1
                             else:
                                 speech_streak = 0
-                            # Keep the ONNX rolling buffers warm on EVERY chunk (1.5 ms avg) so the
-                            # opening syllable of "AAKI" is never clipped by the Vosk RMS hang gate.
-                            # Calibrated to live Realtek mic logs (real calls score 0.72..0.98; noise <0.10).
+                            # Primary pretrained sherpa-onnx KWS detector (10k hrs GigaSpeech, zero training)
+                            if sherpa_detector is not None:
+                                kw_hit = sherpa_detector.feed_int16(data, self._sample_rate)
+                                if kw_hit:
+                                    rec.Reset()
+                                    sherpa_detector.reset()
+                                    self._cooldown_until = now + 3.5
+                                    log.info(
+                                        "sherpa-onnx wake word detected: %r (rms=%.0f, noise=%.0f)",
+                                        kw_hit,
+                                        rms,
+                                        noise_floor,
+                                    )
+                                    self._on_wake()
+                                    continue
+                            # Optional legacy custom ONNX wake-word check
                             if onnx_detector is not None:
                                 onnx_score = onnx_detector.feed_int16(data)
                                 onnx_thr = 0.72 if noisy_room else 0.62

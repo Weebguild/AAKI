@@ -213,6 +213,7 @@ def main() -> int:
         ignore_speaker_audio=bool(audio_cfg.get("ignore_speaker_audio", True)),
         on_offline_command=on_offline_command,
         onnx_enabled=bool(cfg.get("wake_word_onnx", False)),
+        wake_engine=str(cfg.get("wake_word_engine", "sherpa")),
     )
 
     def toggle_wake() -> bool:
