@@ -345,13 +345,15 @@ class GeminiLiveEngine:
         idle_timeout_s = float(audio_cfg.get("idle_timeout_s", 10))
         post_task_timeout_s = float(audio_cfg.get("post_task_timeout_s", 4))
         in_block = max(256, int(in_rate * chunk_ms / 1000))
+        # Only run AEC FFTs/locks when playback audio can actually enter the mic path.
+        use_aec = aec_enabled and (barge_in_enabled or not echo_guard)
         aec = (
             AcousticEchoCanceller(
                 in_rate=in_rate,
                 out_rate=out_rate,
                 block_size=in_block // 2 if in_block >= 512 and in_block % 2 == 0 else 256,
             )
-            if aec_enabled
+            if use_aec
             else None
         )
         self._last_activity = time.monotonic()

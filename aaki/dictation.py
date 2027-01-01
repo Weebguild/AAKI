@@ -287,9 +287,13 @@ class DictationEngine:
     @staticmethod
     def _warmup() -> None:
         _build_dictionary_hint()
-        if get_groq_api_key():
+        groq_key = get_groq_api_key()
+        if groq_key:
             try:
-                _get_groq_client().head("https://api.groq.com")
+                _get_groq_client().get(
+                    "https://api.groq.com/openai/v1/models",
+                    headers={"Authorization": f"Bearer {groq_key}"},
+                )
             except Exception:
                 pass
 
@@ -462,6 +466,21 @@ class DictationEngine:
                 log.warning("Groq dictation failed; falling back to Gemini Flash: %s", exc)
         return self._transcribe_gemini(audio_bytes, mime, app_title, app_mode, vocab)
 
+    def _finish_exit(self, should_return: bool, delay_s: float = 0.0) -> None:
+        """Reset all dictation flags consistently and either return to Live or auto-hide."""
+        self._return_to_live = False
+        self._press_enter = False
+        self._active = False
+        if delay_s > 0:
+            time.sleep(delay_s)
+        if self._on_mode_change:
+            self._on_mode_change(False)
+        if should_return and self._on_return_to_live:
+            time.sleep(0.12)
+            self._on_return_to_live()
+        elif not should_return and self._on_hide_after_paste:
+            self._on_hide_after_paste()
+
     def _run(self) -> None:
         chunks: list[np.ndarray] = []
         heard_speech = False
@@ -529,9 +548,7 @@ class DictationEngine:
             log.exception("Dictation recording error: %s", exc)
             self._on_level(0.0)
             self._on_state("error", "Mic recording error")
-            if self._on_mode_change:
-                self._on_mode_change(False)
-            self._active = False
+            self._finish_exit(should_return=self._return_to_live, delay_s=0.0)
             return
         finally:
             if self._ducker is not None:
@@ -547,25 +564,13 @@ class DictationEngine:
         self._on_level(0.0)
         if not chunks or not heard_speech:
             self._on_state("idle", "No speech detected")
-            if self._on_mode_change:
-                self._on_mode_change(False)
-            should_return = self._return_to_live
-            self._return_to_live = False
-            self._active = False
-            if should_return and self._on_return_to_live:
-                self._on_return_to_live()
+            self._finish_exit(should_return=self._return_to_live, delay_s=0.18 if not self._return_to_live else 0.0)
             return
 
         pcm = np.concatenate(chunks)
         if pcm.size < int(_SAMPLE_RATE * 0.25):
             self._on_state("idle", "Dictation too short")
-            if self._on_mode_change:
-                self._on_mode_change(False)
-            should_return = self._return_to_live
-            self._return_to_live = False
-            self._active = False
-            if should_return and self._on_return_to_live:
-                self._on_return_to_live()
+            self._finish_exit(should_return=self._return_to_live, delay_s=0.18 if not self._return_to_live else 0.0)
             return
 
         app_title, app_mode = _get_active_app_mode()
@@ -581,16 +586,12 @@ class DictationEngine:
                 else "Transcription failed"
             )
             self._on_state("error", msg)
-            if self._on_mode_change:
-                self._on_mode_change(False)
-            self._active = False
+            self._finish_exit(should_return=self._return_to_live, delay_s=0.0)
             return
 
         if not text:
             self._on_state("idle", "Nothing transcribed")
-            if self._on_mode_change:
-                self._on_mode_change(False)
-            self._active = False
+            self._finish_exit(should_return=self._return_to_live, delay_s=0.18 if not self._return_to_live else 0.0)
             return
 
         text = _strip_leaked_cue(text, from_voice=self._return_to_live)
@@ -605,14 +606,4 @@ class DictationEngine:
         self._on_state("idle", status)
 
         should_return = self._return_to_live
-        self._return_to_live = False
-        self._press_enter = False
-        self._active = False
-        time.sleep(0.22 if not should_return else 0.55)  # snappy hide on hotkey; gentle breath returning to live
-        if self._on_mode_change:
-            self._on_mode_change(False)
-        if should_return and self._on_return_to_live:
-            time.sleep(0.12)
-            self._on_return_to_live()
-        elif not should_return and self._on_hide_after_paste:
-            self._on_hide_after_paste()
+        self._finish_exit(should_return=should_return, delay_s=0.22 if not should_return else 0.55)

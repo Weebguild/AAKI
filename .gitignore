@@ -4,6 +4,7 @@
 __pycache__/
 *.pyc
 notes.md
+memory.json
 aaki_state.json
 .duck_state.json
 aaki.log
