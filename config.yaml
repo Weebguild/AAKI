@@ -1,6 +1,8 @@
 name: AAKI
 wake_word: aaki
 wake_word_enabled: true
+# Disabled while migrating to Picovoice Porcupine (.ppn); uses clean Vosk grammar matching.
+wake_word_onnx: false
 # Strict verified in-vocabulary wake-word matches (no loose single-word false triggers).
 wake_word_aliases:
   - aki

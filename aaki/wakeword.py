@@ -245,6 +245,7 @@ class WakeWordListener:
         sample_rate: int = 16000,
         ignore_speaker_audio: bool = True,
         on_offline_command: Callable[[str], None] | None = None,
+        onnx_enabled: bool = False,
     ) -> None:
         self._aliases = [a.strip().lower() for a in aliases if a.strip()] or ["aaki", "aki"]
         self._on_wake = on_wake
@@ -252,6 +253,7 @@ class WakeWordListener:
         self._is_paused = is_paused
         self._sample_rate = sample_rate
         self._ignore_speaker_audio = bool(ignore_speaker_audio)
+        self._onnx_enabled = bool(onnx_enabled)
         self._cmd_phrases: dict[str, str] = {}
 
         self._enabled = True
@@ -369,11 +371,14 @@ class WakeWordListener:
             return
 
         onnx_detector: _OnnxWakeDetector | None = None
-        try:
-            onnx_detector = _OnnxWakeDetector(_MODELS_DIR)
-            log.info("Custom ONNX wake-word model loaded (aaki.onnx active; Vosk handles offline commands).")
-        except Exception as exc:
-            log.info("ONNX wake model not active (%s); using Vosk wake-word matching.", exc)
+        if self._onnx_enabled:
+            try:
+                onnx_detector = _OnnxWakeDetector(_MODELS_DIR)
+                log.info("Custom ONNX wake-word model loaded (aaki.onnx active; Vosk handles offline commands).")
+            except Exception as exc:
+                log.info("ONNX wake model not active (%s); using Vosk wake-word matching.", exc)
+        else:
+            log.info("Custom ONNX wake model disabled (wake_word_onnx=false); using clean Vosk wake-word matching.")
 
         log.info(
             "Wake-word listener ready for: %s (ignore_speaker_audio=%s, onnx=%s)",

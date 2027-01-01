@@ -212,6 +212,7 @@ def main() -> int:
         sample_rate=int(audio_cfg.get("input_sample_rate", 16000)),
         ignore_speaker_audio=bool(audio_cfg.get("ignore_speaker_audio", True)),
         on_offline_command=on_offline_command,
+        onnx_enabled=bool(cfg.get("wake_word_onnx", False)),
     )
 
     def toggle_wake() -> bool:
