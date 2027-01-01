@@ -68,6 +68,7 @@ class GeminiLiveEngine:
         on_start_dictation: Callable[[bool], None] | None = None,
         on_action_fx: Callable[[str], None] | None = None,
         ducker: Any | None = None,
+        clip_history: Any | None = None,
     ) -> None:
         self._on_state = on_state
         self._on_level = on_level
@@ -124,6 +125,7 @@ class GeminiLiveEngine:
             on_preview_state=self._on_preview_state,
             on_start_dictation=self._on_start_dictation,
             get_key_status=self.get_key_status,
+            clip_history=clip_history,
         )
 
     def _live_model(self) -> str:

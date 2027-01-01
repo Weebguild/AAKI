@@ -11,6 +11,7 @@ import time
 from PySide6.QtWidgets import QApplication
 
 from aaki.audio_duck import AudioDucker
+from aaki.clipboard_history import ClipboardHistory
 from aaki.config import ROOT_DIR, load_config
 from aaki.dictation import DictationEngine
 from aaki.form_bridge import start_bridge_server
@@ -130,6 +131,8 @@ def main() -> int:
         enabled=bool(audio_cfg.get("duck_other_apps", True)),
         duck_level=float(audio_cfg.get("duck_level", 0.22)),
     )
+    clip_history = ClipboardHistory()
+    clip_history.start()
 
     start_bridge_server()
 
@@ -146,6 +149,7 @@ def main() -> int:
         on_start_dictation=on_start_dictation_from_voice,
         on_action_fx=on_action_fx,
         ducker=ducker,
+        clip_history=clip_history,
     )
 
     hk_cfg = cfg.get("hotkeys", {}) or {}
@@ -170,6 +174,7 @@ def main() -> int:
         dictation.stop()
         wake.stop()
         hotkeys.stop()
+        clip_history.stop()
         engine.stop_session()
         ducker.restore_all()
         app.quit()

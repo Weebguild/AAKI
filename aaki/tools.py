@@ -321,6 +321,7 @@ class ToolExecutor:
         on_preview_state: Callable[[str, float], None] | None = None,
         on_start_dictation: Callable[[bool], None] | None = None,
         get_key_status: Callable[[], dict[str, Any]] | None = None,
+        clip_history: Any | None = None,
     ) -> None:
         self.timers = timers
         self.reminders = reminders
@@ -333,6 +334,7 @@ class ToolExecutor:
         self.on_preview_state = on_preview_state
         self.on_start_dictation = on_start_dictation
         self.get_key_status = get_key_status
+        self.clip_history = clip_history
 
     def declarations(self) -> list[dict[str, Any]]:
         """Compact 36-tool schema tuned for low per-session token overhead."""
@@ -351,6 +353,8 @@ class ToolExecutor:
             {"name": "get_weather", "description": "Current weather for city.", "parameters": {"type": "OBJECT", "properties": {"city": {"type": "STRING"}}}},
             {"name": "web_search", "description": "Search web via DuckDuckGo.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}, "max_results": {"type": "INTEGER"}}, "required": ["query"]}},
             {"name": "get_clipboard", "description": "Read Windows clipboard text.", "parameters": {"type": "OBJECT", "properties": {}}},
+            {"name": "clipboard_history", "description": "Clipboard Time Machine (local ring buffer, skips secrets): action='list'|'copy'|'paste'|'clear'. Filter by kind ('url'|'code'|'email'|'text'), source app, query, or 1-based index.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "index": {"type": "INTEGER"}, "limit": {"type": "INTEGER"}, "kind": {"type": "STRING"}, "source": {"type": "STRING"}, "query": {"type": "STRING"}}, "required": ["action"]}},
+            {"name": "text_transform", "description": "Selected-Text Magic: reads highlighted text (or clipboard fallback), transforms fast via Groq/Gemini, and routes output. action='rewrite'|'fix_grammar'|'summarize'|'translate'|'explain'|'reply'. output_mode='replace'|'paste'|'copy'|'speak'.", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "instruction": {"type": "STRING"}, "output_mode": {"type": "STRING"}}, "required": ["action"]}},
             {"name": "start_dictation", "description": "Enter Gemini Flash dictation mode (auto-returns after chime). press_enter=true to send.", "parameters": {"type": "OBJECT", "properties": {"press_enter": {"type": "BOOLEAN"}}}},
             {"name": "clipboard_write", "description": "Copy/paste/edit text in active or vision-targeted box. target='box name' finds & clicks it via Vision and detects any Send button. action='clear'|'undo'|'delete_word'|'backspace'|'select_all'|'send'. count repeats undo/delete_word/backspace. If has_send_button=true and press_enter=false, ask user if they want to send.", "parameters": {"type": "OBJECT", "properties": {"text": {"type": "STRING"}, "target": {"type": "STRING"}, "action": {"type": "STRING"}, "count": {"type": "INTEGER"}, "auto_paste": {"type": "BOOLEAN"}, "replace_all": {"type": "BOOLEAN"}, "press_enter": {"type": "BOOLEAN"}, "restore_clipboard": {"type": "BOOLEAN"}}}},
             {"name": "profile", "description": "Manage local autofill profile.json (never stores passwords/OTPs/cards/IDs). action='set'|'get'|'summary'|'delete'; dotted keys ok (e.g. email, address.city, education.institution, links.github, custom.branch).", "parameters": {"type": "OBJECT", "properties": {"action": {"type": "STRING"}, "key": {"type": "STRING"}, "value": {"type": "STRING"}}, "required": ["action"]}},
@@ -1730,3 +1734,63 @@ class ToolExecutor:
             _write_dnd(nxt)
             return {"ok": True, "enabled": nxt != 0}
         return {"ok": False, "error": f"Unknown do_not_disturb action: {action}"}
+
+    def _tool_clipboard_history(
+        self,
+        action: str = "list",
+        index: int = 1,
+        limit: int = 5,
+        kind: str = "",
+        source: str = "",
+        query: str = "",
+    ) -> dict[str, Any]:
+        if self.clip_history is None:
+            return {"ok": False, "error": "Clipboard history watcher is unavailable."}
+        act = (action or "list").strip().lower()
+        if act in ("list", "show", "recent", "history"):
+            items = self.clip_history.list_items(limit=limit, kind=kind, source=source, query=query)
+            return {"ok": True, "count": len(items), "items": items}
+        if act == "clear":
+            removed = self.clip_history.clear()
+            return {"ok": True, "cleared": removed}
+        if act in ("copy", "paste"):
+            item = self.clip_history.get_item(index=index, kind=kind, source=source, query=query)
+            if not item:
+                return {"ok": False, "error": "No matching clipboard history entry found."}
+            txt = str(item["text"])
+            if act == "copy":
+                self.clip_history.ignore_once(txt)
+                pyperclip.copy(txt)
+                return {
+                    "ok": True,
+                    "action": "copied",
+                    "kind": item.get("kind"),
+                    "source_app": item.get("source_app"),
+                    "preview": " ".join(txt.split())[:90],
+                }
+            from aaki.text_transform import paste_text_safely
+
+            paste_text_safely(txt, clip_history=self.clip_history, restore_clipboard=True)
+            return {
+                "ok": True,
+                "action": "pasted",
+                "kind": item.get("kind"),
+                "source_app": item.get("source_app"),
+                "preview": " ".join(txt.split())[:90],
+            }
+        return {"ok": False, "error": f"Unknown clipboard_history action: {action}"}
+
+    def _tool_text_transform(
+        self,
+        action: str = "rewrite",
+        instruction: str = "",
+        output_mode: str = "replace",
+    ) -> dict[str, Any]:
+        from aaki.text_transform import transform_text
+
+        return transform_text(
+            action=action,
+            instruction=instruction,
+            output_mode=output_mode,
+            clip_history=self.clip_history,
+        )
