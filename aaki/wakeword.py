@@ -68,24 +68,51 @@ class _SherpaWakeDetector:
         self._stream = self._kws.create_stream()
         self._preroll: list[np.ndarray] = []  # up to ~0.5 s pre-roll (5 x 100 ms chunks)
         self._awake_until = 0.0
+        # Stateful 80 Hz first-order high-pass filter (strips fan hum / desk rumble)
+        self._hp_prev_x = 0.0
+        self._hp_prev_y = 0.0
 
     def reset(self) -> None:
         self._kws.reset_stream(self._stream)
         self._preroll.clear()
         self._awake_until = 0.0
+        self._hp_prev_x = 0.0
+        self._hp_prev_y = 0.0
 
-    def feed_int16(self, pcm: np.ndarray, sample_rate: int = 16000) -> str:
-        """Feed mono int16 audio with an RMS + 0.5 s pre-roll gate (near-0% CPU in silence)."""
+    def _preprocess(self, arr_f32: np.ndarray) -> np.ndarray:
+        """Apply lightweight 80 Hz high-pass filter + gentle AGC for soft/distant calls."""
+        x = arr_f32 / 32768.0
+        # First-order RC high-pass: alpha = exp(-2*pi*80/16000) ~= 0.969
+        alpha = 0.969
+        y = np.empty_like(x)
+        px = self._hp_prev_x
+        py = self._hp_prev_y
+        for i in range(x.size):
+            xi = float(x[i])
+            yi = alpha * (py + xi - px)
+            y[i] = yi
+            px = xi
+            py = yi
+        self._hp_prev_x = px
+        self._hp_prev_y = py
+        # Gentle AGC: lift soft conversational speech toward ~0.06 RMS (capped at 4x gain)
+        rms = float(np.sqrt(np.mean(y * y)))
+        if rms > 0.0025:
+            gain = min(4.0, max(0.75, 0.06 / rms))
+            y = np.clip(y * gain, -0.98, 0.98)
+        return y
+
+    def feed_int16(self, pcm: np.ndarray, sample_rate: int = 16000, allow_trigger: bool = True) -> str:
+        """Feed mono int16 audio with HPF + gentle AGC + 0.5 s pre-roll gate."""
         if pcm is None or pcm.size == 0:
             return ""
         arr = pcm[:, 0].astype(np.float32) if pcm.ndim > 1 else pcm.astype(np.float32)
         rms = float(np.sqrt(np.mean(arr * arr)))
         now = time.monotonic()
         if rms >= 95.0:
-            self._awake_until = now + 1.2
+            self._awake_until = now + 1.8
         if now > self._awake_until:
-            # Stay dormant in dead silence while keeping a 0.5 s pre-roll ring buffer.
-            self._preroll.append(arr / 32768.0)
+            self._preroll.append(self._preprocess(arr))
             if len(self._preroll) > 5:
                 del self._preroll[0]
             return ""
@@ -93,13 +120,14 @@ class _SherpaWakeDetector:
             for pre in self._preroll:
                 self._stream.accept_waveform(sample_rate, pre)
             self._preroll.clear()
-        self._stream.accept_waveform(sample_rate, arr / 32768.0)
+        self._stream.accept_waveform(sample_rate, self._preprocess(arr))
         matched = ""
         while self._kws.is_ready(self._stream):
             self._kws.decode_stream(self._stream)
             res = self._kws.get_result(self._stream)
             if res:
-                matched = str(res).strip()
+                if allow_trigger:
+                    matched = str(res).strip()
                 self._kws.reset_stream(self._stream)
                 self._preroll.clear()
         return matched
@@ -331,6 +359,11 @@ class WakeWordListener:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._cooldown_until = 0.0
+        self._ignore_spk_until = 0.0
+
+    def ignore_speaker_for(self, seconds: float = 0.9) -> None:
+        """Ignore brief self-playback chimes (e.g. dictation paste chime) so wake stays live."""
+        self._ignore_spk_until = max(self._ignore_spk_until, time.monotonic() + float(seconds))
 
     @property
     def enabled(self) -> bool:
@@ -484,14 +517,14 @@ class WakeWordListener:
                     time.sleep(0.25)
                     continue
 
-                # Fresh recognizer + brief post-session cooldown so closing audio never re-wakes AAKI
+                # Fresh recognizer + tight post-session cooldown (0.6 s) so follow-up calls work fast
                 rec.Reset()
                 if sherpa_detector is not None:
                     sherpa_detector.reset()
                 if onnx_detector is not None:
                     onnx_detector.reset()
                 onnx_streak = 0
-                self._cooldown_until = max(self._cooldown_until, time.monotonic() + 2.0)
+                self._cooldown_until = max(self._cooldown_until, time.monotonic() + 0.6)
 
                 try:
                     with sd.InputStream(
@@ -505,9 +538,9 @@ class WakeWordListener:
                             now = time.monotonic()
                             if now < self._cooldown_until:
                                 continue
-                            # Block only during noticeable speaker playback (videos/music/calls),
-                            # and do NOT reset the ONNX buffer so recovery is instant!
-                            if spk_meter is not None:
+                            # Block only during noticeable external speaker playback (skip AAKI's own chime),
+                            # and keep sherpa-onnx warm (suppress triggering instead of wiping buffer!).
+                            if spk_meter is not None and now >= self._ignore_spk_until:
                                 spk_pk = spk_meter.peak()
                                 if spk_pk >= speaker_peak_threshold:
                                     spk_hang_until = now + speaker_hang_s
@@ -520,7 +553,7 @@ class WakeWordListener:
                                     hang_until = 0.0
                                     rec.Reset()
                                     if sherpa_detector is not None:
-                                        sherpa_detector.reset()
+                                        sherpa_detector.feed_int16(data, self._sample_rate, allow_trigger=False)
                                     if onnx_detector is not None:
                                         onnx_detector.feed_int16(data)
                                     continue

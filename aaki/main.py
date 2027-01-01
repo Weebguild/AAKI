@@ -159,10 +159,15 @@ def main() -> int:
     screen_key = str(hk_cfg.get("voice_with_screen", "ctrl+shift+space"))
     dictate_key = str(hk_cfg.get("dictate", "ctrl+alt+space"))
 
+    def on_dictation_chime() -> None:
+        wake.ignore_speaker_for(1.0)
+        if orb_ref:
+            orb_ref[0].chime_requested.emit()
+
     dictation = DictationEngine(
         on_state=on_state,
         on_level=on_level,
-        on_done_chime=lambda: orb_ref[0].chime_requested.emit() if orb_ref else None,
+        on_done_chime=on_dictation_chime,
         stop_live_if_active=lambda: engine.stop_session() if engine.active else None,
         on_return_to_live=lambda: engine.start_session(send_screen=False) if not engine.active else None,
         on_action_fx=on_action_fx,
