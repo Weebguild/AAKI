@@ -581,25 +581,28 @@ class WakeWordListener:
                                 cmd = self._match_offline_command(text, res_words)
                                 if cmd and self._on_offline_command:
                                     rec.Reset()
+                                    if sherpa_detector is not None:
+                                        sherpa_detector.reset()
                                     if onnx_detector is not None:
                                         onnx_detector.reset()
                                     self._cooldown_until = now + 1.8
                                     log.info("Offline command detected: %r -> %s (0 tokens)", text, cmd)
                                     self._on_offline_command(cmd)
                                     continue
-                                # Parallel Vosk safety net: catches exact high-confidence "aki"/"hey aki"
-                                # even if ONNX dips slightly below threshold (no dead misses!).
-                                ok, conf = self._matches(text, res_words, noisy_room=noisy_room)
-                                if ok:
-                                    rec.Reset()
-                                    if onnx_detector is not None:
-                                        onnx_detector.reset()
-                                    onnx_streak = 0
-                                    self._cooldown_until = now + 3.5
-                                    log.info("Vosk wake word detected: %r (conf=%.2f, noise=%.0f)", text, conf, noise_floor)
-                                    self._on_wake()
-                                elif text and any(w != "[unk]" for w in text.split()):
-                                    log.info("Ignored low-confidence wake guess: %r (conf=%.2f, noise=%.0f)", text, conf, noise_floor)
+                                # Vosk wake fallback only when sherpa-onnx is not active (avoids false wakes
+                                # on ordinary speech loosely matching single-word 'aki').
+                                if sherpa_detector is None:
+                                    ok, conf = self._matches(text, res_words, noisy_room=noisy_room)
+                                    if ok:
+                                        rec.Reset()
+                                        if onnx_detector is not None:
+                                            onnx_detector.reset()
+                                        onnx_streak = 0
+                                        self._cooldown_until = now + 3.5
+                                        log.info("Vosk wake word detected: %r (conf=%.2f, noise=%.0f)", text, conf, noise_floor)
+                                        self._on_wake()
+                                    elif text and any(w != "[unk]" for w in text.split()):
+                                        log.info("Ignored low-confidence wake guess: %r (conf=%.2f, noise=%.0f)", text, conf, noise_floor)
                 except Exception as exc:
                     log.warning("Wake-word stream error: %s", exc)
                     time.sleep(1.0)
