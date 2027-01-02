@@ -1,0 +1,53 @@
+========================================================================
+             AAKI — WAKE-WORD LIVE AUTO-TUNER GUIDE
+                       (calibrate_wake.py)
+========================================================================
+
+POWERSHELL COMMANDS
+-------------------
+
+1. Run interactive calibration & auto-sweep (asks before applying):
+   cd C:\Users\Mono\.gemini\antigravity\scratch\AAKI
+   .\.venv\Scripts\python.exe calibrate_wake.py
+
+2. Auto-apply the winning profile straight to aaki_keywords.txt:
+   cd C:\Users\Mono\.gemini\antigravity\scratch\AAKI
+   .\.venv\Scripts\python.exe calibrate_wake.py --apply
+
+3. Non-interactive self-test (no mic needed):
+   cd C:\Users\Mono\.gemini\antigravity\scratch\AAKI
+   .\.venv\Scripts\python.exe calibrate_wake.py --selftest
+
+
+WHAT IT DOES (POWERS)
+---------------------
+- Environment sanity check:
+  Shows your exact active microphone name/sample rate, warns live if
+  laptop speakers are playing audio, and measures your ambient noise floor.
+
+- 3-Phase live capture (100% in RAM — never saved to disk):
+  * Phase 1 (8s):  Quiet room baseline (measures noise & false wakes).
+  * Phase 2 (10s): Normal talking WITHOUT saying "Aki" (tests everyday
+                   speech & lookalike words like okay/actually/coffee/key).
+  * Phase 3 (5x):  Guided "Say 'Aki' / 'Hey Aki' now" calls (3s each).
+
+- Live RMS meter:
+  Displays a real-time level bar so you can see immediately if your mic is
+  too quiet, muted, or clipping.
+
+- Detection latency tracking (ms):
+  Measures how quickly sherpa-onnx triggers after each spoken call's peak.
+
+- Instant in-RAM threshold auto-sweep:
+  Replays your test audio through the exact same 80 Hz high-pass filter +
+  gentle AGC pipeline AAKI uses live across 6 profiles (strict, tight,
+  balanced_hi, balanced, sensitive, very_sensitive) and prints a ranked
+  comparison table showing hits/5, quiet false wakes, talk false wakes, and
+  average latency.
+
+- One-key apply:
+  Writes the winning profile straight into:
+  .models\sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01\aaki_keywords.txt
+  (Restart AAKI afterwards for the new thresholds to take effect.)
+
+========================================================================
