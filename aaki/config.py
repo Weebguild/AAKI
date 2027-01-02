@@ -64,11 +64,27 @@ def get_groq_api_key() -> str:
     return "" if (not k or k == "your-groq-api-key-here") else k
 
 
+_cfg_cache_sig: tuple[int, int] | None = None
+_cfg_cache_data: dict[str, Any] = {}
+
+
 def load_config() -> dict[str, Any]:
+    global _cfg_cache_sig, _cfg_cache_data
     if not CONFIG_PATH.exists():
         return {}
-    with CONFIG_PATH.open("r", encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+    try:
+        st = CONFIG_PATH.stat()
+        sig = (st.st_mtime_ns, st.st_size)
+        if sig == _cfg_cache_sig and _cfg_cache_data:
+            return _cfg_cache_data
+        with CONFIG_PATH.open("r", encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+        _cfg_cache_sig = sig
+        _cfg_cache_data = data
+        return data
+    except Exception:
+        with CONFIG_PATH.open("r", encoding="utf-8") as f:
+            return yaml.safe_load(f) or {}
 
 
 def load_routines() -> dict[str, Any]:

@@ -16,15 +16,25 @@ import threading
 import numpy as np
 
 
+_resample_cache: dict[tuple[int, int, int], tuple[np.ndarray, np.ndarray]] = {}
+
+
 def _resample_linear(x: np.ndarray, src_rate: int, dst_rate: int) -> np.ndarray:
-    """Fast vectorized linear resampling for mono float32 audio chunks."""
+    """Fast vectorized linear resampling with cached index grids (zero alloc per audio tick)."""
     if src_rate == dst_rate or x.size == 0:
         return x
     dst_len = max(1, int(round(x.size * (dst_rate / float(src_rate)))))
     if dst_len == x.size:
         return x
-    src_idx = np.linspace(0.0, float(x.size - 1), dst_len, dtype=np.float32)
-    return np.interp(src_idx, np.arange(x.size, dtype=np.float32), x).astype(np.float32)
+    key = (x.size, src_rate, dst_rate)
+    cached = _resample_cache.get(key)
+    if cached is None:
+        src_idx = np.linspace(0.0, float(x.size - 1), dst_len, dtype=np.float32)
+        base_idx = np.arange(x.size, dtype=np.float32)
+        cached = (src_idx, base_idx)
+        _resample_cache[key] = cached
+    src_idx, base_idx = cached
+    return np.interp(src_idx, base_idx, x).astype(np.float32)
 
 
 class AcousticEchoCanceller:

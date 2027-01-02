@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import math
+import os
 import time
 from typing import Any, Callable
 
@@ -420,8 +421,6 @@ class OrbWidget(QWidget):
         return icon
 
     def _setup_tray(self) -> None:
-        import os
-
         if os.environ.get("AAKI_MANAGED_TRAY") == "1" or not QSystemTrayIcon.isSystemTrayAvailable():
             self._tray = None
             self.setWindowIcon(self._build_tray_icon())
@@ -853,8 +852,6 @@ class OrbWidget(QWidget):
             self._press_pos = None
 
     def _build_menu(self, for_tray: bool = False) -> QMenu:
-        import os
-
         menu = QMenu(self)
 
         if for_tray:

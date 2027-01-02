@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import difflib
 import io
 import json
 import os
@@ -33,6 +34,21 @@ from aaki.config import (
     save_memory,
     save_routines,
 )
+
+_NORM_RE = re.compile(r"[^a-z0-9]+")
+_DRIVE_RE = re.compile(r"(?:local\s+disk\s+|drive\s+)?\(?([a-z])\)?(?:\s*drive|:|:?\\+|/)?")
+_weather_client: httpx.Client | None = None
+
+
+def _norm_text(s: str) -> str:
+    return _NORM_RE.sub(" ", s.lower()).strip()
+
+
+def _get_weather_client() -> httpx.Client:
+    global _weather_client
+    if _weather_client is None:
+        _weather_client = httpx.Client(timeout=6.0)
+    return _weather_client
 from aaki import file_ops, form_bridge, gmail_tool, profile as profile_vault
 from aaki.dictation import _paste_preserving_clipboard
 from aaki.reminders import ReminderManager
@@ -440,12 +456,7 @@ class ToolExecutor:
         return {"ok": True, "opened": app_name}
 
     def _find_start_menu_shortcut(self, query: str) -> Path | None:
-        from difflib import SequenceMatcher
-
-        def _norm(s: str) -> str:
-            return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
-
-        q = _norm(query)
+        q = _norm_text(query)
         if not q:
             return None
         q_tokens = q.split()
@@ -459,7 +470,7 @@ class ToolExecutor:
             if not root.exists():
                 continue
             for p in root.rglob("*.lnk"):
-                stem = _norm(p.stem)
+                stem = _norm_text(p.stem)
                 if not stem:
                     continue
                 if "uninstall" in stem:
@@ -472,7 +483,7 @@ class ToolExecutor:
                 elif all(tok in stem for tok in q_tokens):
                     score = 0.82
                 else:
-                    score = SequenceMatcher(None, q, stem).ratio()
+                    score = difflib.SequenceMatcher(None, q, stem).ratio()
                 if score > best_score:
                     best_score = score
                     best_path = p
@@ -591,26 +602,26 @@ class ToolExecutor:
 
     def _tool_get_weather(self, city: str | None = None) -> dict[str, Any]:
         target = (city or load_config().get("city") or "Kolkata").strip()
-        with httpx.Client(timeout=6.0) as client:
-            geo = client.get(
-                "https://geocoding-api.open-meteo.com/v1/search",
-                params={"name": target, "count": 1, "language": "en", "format": "json"},
-            ).json()
-            results = geo.get("results") or []
-            if not results:
-                return {"ok": False, "error": f"City not found: {target}"}
-            lat = results[0]["latitude"]
-            lon = results[0]["longitude"]
-            resolved = results[0].get("name", target)
-            w = client.get(
-                "https://api.open-meteo.com/v1/forecast",
-                params={
-                    "latitude": lat,
-                    "longitude": lon,
-                    "current": "temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code",
-                    "timezone": "auto",
-                },
-            ).json()
+        client = _get_weather_client()
+        geo = client.get(
+            "https://geocoding-api.open-meteo.com/v1/search",
+            params={"name": target, "count": 1, "language": "en", "format": "json"},
+        ).json()
+        results = geo.get("results") or []
+        if not results:
+            return {"ok": False, "error": f"City not found: {target}"}
+        lat = results[0]["latitude"]
+        lon = results[0]["longitude"]
+        resolved = results[0].get("name", target)
+        w = client.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": lat,
+                "longitude": lon,
+                "current": "temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code",
+                "timezone": "auto",
+            },
+        ).json()
         cur = w.get("current", {})
         return {
             "ok": True,
@@ -755,7 +766,12 @@ class ToolExecutor:
         recent_issues: list[str] = []
         last_log_lines: list[str] = []
         if log_path.exists():
-            lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            # Tail-read last 16 KB (O(1) regardless of total log size)
+            with log_path.open("rb") as lf:
+                lf.seek(0, os.SEEK_END)
+                size = lf.tell()
+                lf.seek(max(0, size - 16384))
+                lines = lf.read().decode("utf-8", errors="replace").splitlines()
             last_log_lines = lines[-8:]
             for line in lines[-60:]:
                 if "WARNING" in line or "ERROR" in line or "Traceback" in line:
@@ -895,7 +911,7 @@ class ToolExecutor:
         if key in aliases:
             return aliases[key]
         # Match natural drive references: "d drive", "d:", "d", "local disk d", "drive d", "d:\"
-        m = re.fullmatch(r"(?:local\s+disk\s+|drive\s+)?\(?([a-z])\)?(?:\s*drive|:|:?\\+|/)?", key)
+        m = _DRIVE_RE.fullmatch(key)
         if m:
             drive_path = Path(f"{m.group(1).upper()}:\\")
             if drive_path.exists():
@@ -903,14 +919,9 @@ class ToolExecutor:
         return Path(os.path.expandvars(raw)).expanduser()
 
     def _tool_search_files(self, query: str, folder: str = "downloads") -> dict[str, Any]:
-        from difflib import SequenceMatcher
-
-        def _norm(s: str) -> str:
-            return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
-
         def _score_name(q_norm: str, q_toks: list[str], name: str) -> float:
-            n = _norm(Path(name).stem) or _norm(name)
-            n_full = _norm(name)
+            n = _norm_text(Path(name).stem) or _norm_text(name)
+            n_full = _norm_text(name)
             if not n:
                 return 0.0
             if n == q_norm or n_full == q_norm:
@@ -923,7 +934,7 @@ class ToolExecutor:
                 hits = sum(1 for tok in q_toks if tok in n_full)
                 if hits > 0 and hits >= max(1, len(q_toks) - 1) and len(q_toks) > 1:
                     return 0.68 * (hits / len(q_toks))
-            return SequenceMatcher(None, q_norm, n).ratio()
+            return difflib.SequenceMatcher(None, q_norm, n).ratio()
 
         def _scan_root(base: Path, q_norm: str, q_toks: list[str], limit_depth: int = 3) -> list[tuple[float, Path]]:
             found: list[tuple[float, Path]] = []
@@ -945,7 +956,7 @@ class ToolExecutor:
                     break
             return found
 
-        q_norm = _norm(query)
+        q_norm = _norm_text(query)
         if not q_norm:
             return {"ok": False, "error": "Empty search query."}
         q_toks = [t for t in q_norm.split() if len(t) > 1] or q_norm.split()
@@ -1036,8 +1047,6 @@ class ToolExecutor:
     @staticmethod
     def _hinglish_key(text: str) -> str:
         """Normalize common Hinglish/Indian-English spelling variants to a phonetic skeleton."""
-        import re
-
         s = (text or "").lower().strip()
         # Drop trailing parenthetical label like "(Mobile)" / "(Work)" for primary matching
         s = re.sub(r"\([^)]*\)", " ", s)
@@ -1057,8 +1066,6 @@ class ToolExecutor:
 
     def _match_contacts(self, query: str) -> list[tuple[float, str, str]]:
         """Rank contacts using exact, token, Hinglish-phonetic, and fuzzy matching."""
-        import difflib
-
         raw_q = (query or "").strip().lower()
         phon_q = self._hinglish_key(raw_q)
         if not raw_q:

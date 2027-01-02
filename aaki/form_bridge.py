@@ -9,6 +9,7 @@ matches without ever clicking Submit or touching sensitive fields.
 from __future__ import annotations
 
 import base64
+import ctypes
 import json
 import logging
 import mimetypes
@@ -542,8 +543,6 @@ def switch_browser_tab(query: str = "last") -> dict[str, Any]:
         # Clean Ctrl+Tab fallback for the active browser when requesting last tab.
         q = (query or "last").strip().lower()
         if q in ("", "last", "previous", "prev", "back"):
-            import ctypes
-
             user32 = ctypes.windll.user32
             user32.keybd_event(0x11, 0, 0, 0)  # Ctrl
             user32.keybd_event(0x09, 0, 0, 0)  # Tab

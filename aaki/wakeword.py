@@ -80,21 +80,21 @@ class _SherpaWakeDetector:
         self._hp_prev_y = 0.0
 
     def _preprocess(self, arr_f32: np.ndarray) -> np.ndarray:
-        """Apply lightweight 80 Hz high-pass filter + gentle AGC for soft/distant calls."""
+        """Apply lightweight 80 Hz high-pass filter + gentle AGC (no per-sample NumPy boxing)."""
         x = arr_f32 / 32768.0
-        # First-order RC high-pass: alpha = exp(-2*pi*80/16000) ~= 0.969
         alpha = 0.969
-        y = np.empty_like(x)
         px = self._hp_prev_x
         py = self._hp_prev_y
-        for i in range(x.size):
-            xi = float(x[i])
+        out_list: list[float] = []
+        append = out_list.append
+        for xi in x.tolist():
             yi = alpha * (py + xi - px)
-            y[i] = yi
+            append(yi)
             px = xi
             py = yi
         self._hp_prev_x = px
         self._hp_prev_y = py
+        y = np.asarray(out_list, dtype=np.float32)
         # Gentle AGC: lift soft conversational speech toward ~0.06 RMS (capped at 4x gain)
         rms = float(np.sqrt(np.mean(y * y)))
         if rms > 0.0025:
